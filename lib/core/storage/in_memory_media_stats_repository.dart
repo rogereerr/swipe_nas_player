@@ -82,6 +82,19 @@ class InMemoryMediaStatsRepository implements MediaStatsRepository {
   }
 
   @override
+  Future<void> setDisliked({
+    required String itemId,
+    required bool isDisliked,
+  }) async {
+    final existing = _items[itemId];
+    if (existing == null) return;
+    _items[itemId] = existing.copyWith(
+      isDisliked: isDisliked,
+      updatedAt: DateTime.now(),
+    );
+  }
+
+  @override
   Future<void> setTrashed({
     required String itemId,
     required bool isTrashed,
@@ -94,6 +107,40 @@ class InMemoryMediaStatsRepository implements MediaStatsRepository {
       uri: trashedUri ?? existing.uri,
       updatedAt: DateTime.now(),
     );
+  }
+
+  @override
+  Future<void> updateTags({
+    required String itemId,
+    required List<String> tags,
+  }) async {
+    final existing = _items[itemId];
+    if (existing == null) return;
+    _items[itemId] = existing.copyWith(
+      tags: sanitizeMediaTags(tags),
+      updatedAt: DateTime.now(),
+    );
+  }
+
+  @override
+  Future<List<String>> getAllTags({String? sourceId}) async {
+    final tagSet = <String>{};
+    for (final item in _items.values) {
+      if (item.isTrashed) continue;
+      if (sourceId != null && item.sourceId != sourceId) continue;
+      for (final tag in item.tags) {
+        final trimmed = tag.trim();
+        if (trimmed.isNotEmpty) {
+          tagSet.add(trimmed);
+        }
+      }
+    }
+    final list = tagSet.toList()
+      ..sort((a, b) {
+        final cmp = a.toLowerCase().compareTo(b.toLowerCase());
+        return cmp != 0 ? cmp : a.compareTo(b);
+      });
+    return List<String>.unmodifiable(list);
   }
 
   @override
@@ -122,13 +169,37 @@ class InMemoryMediaStatsRepository implements MediaStatsRepository {
     LibrarySort sort = LibrarySort.newestAdded,
     bool favoritesOnly = false,
     bool trashedOnly = false,
+    bool dislikedOnly = false,
+    bool excludeDisliked = false,
+    List<String> filterTags = const [],
+    TagMatchMode tagMatchMode = TagMatchMode.any,
     String? searchQuery,
   }) async {
     final query = searchQuery?.trim().toLowerCase() ?? '';
+    final normalizedFilterTags = sanitizeMediaTags(filterTags)
+        .map((t) => t.toLowerCase())
+        .toList(growable: false);
     final list = _items.values.where((item) {
       if (sourceId != null && item.sourceId != sourceId) return false;
       if (trashedOnly != item.isTrashed) return false;
+      if (dislikedOnly) {
+        if (!item.isDisliked) return false;
+      } else if (excludeDisliked && item.isDisliked) {
+        return false;
+      }
       if (favoritesOnly && !item.isFavorite) return false;
+      if (normalizedFilterTags.isNotEmpty) {
+        final itemTags = sanitizeMediaTags(item.tags)
+            .map((t) => t.toLowerCase())
+            .toSet();
+        final matches = switch (tagMatchMode) {
+          TagMatchMode.any =>
+            normalizedFilterTags.any((t) => itemTags.contains(t)),
+          TagMatchMode.all =>
+            normalizedFilterTags.every((t) => itemTags.contains(t)),
+        };
+        if (!matches) return false;
+      }
       if (query.isNotEmpty) {
         final inTitle = item.title.toLowerCase().contains(query);
         final inSummary = item.aiSummary.toLowerCase().contains(query);

@@ -6,6 +6,23 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import 'video_engine.dart';
 
+/// Resolves the display-oriented video dimensions after applying [rotate]
+/// metadata (in degrees) from `VideoParams`.
+({int width, int height}) resolveOrientedVideoSize({
+  required int rawWidth,
+  required int rawHeight,
+  int? rotate,
+}) {
+  if (rawWidth <= 0 || rawHeight <= 0) {
+    return (width: 0, height: 0);
+  }
+  final normalized = ((rotate ?? 0) % 360 + 360) % 360;
+  if (normalized == 90 || normalized == 270) {
+    return (width: rawHeight, height: rawWidth);
+  }
+  return (width: rawWidth, height: rawHeight);
+}
+
 /// Production [VideoEngine] powered by `media_kit` (`libmpv`).
 class MediaKitVideoEngine implements VideoEngine {
   const MediaKitVideoEngine();
@@ -34,11 +51,30 @@ class _MediaKitPlayerHandle implements VideoPlayerHandle {
   @override
   Duration get currentDuration => _player.state.duration;
 
-  @override
-  int get videoWidth => _player.state.width ?? 0;
+  ({int width, int height}) _currentOrientedSize([VideoParams? params]) {
+    final p = params ?? _player.state.videoParams;
+    final rawW = p.dw ?? p.w ?? _player.state.width ?? 0;
+    final rawH = p.dh ?? p.h ?? _player.state.height ?? 0;
+    final oriented = resolveOrientedVideoSize(
+      rawWidth: rawW,
+      rawHeight: rawH,
+      rotate: p.rotate,
+    );
+    if (oriented.width > 0 && oriented.height > 0) {
+      return oriented;
+    }
+    final rect = _controller.rect.value;
+    if (rect != null && rect.width > 0 && rect.height > 0) {
+      return (width: rect.width.round(), height: rect.height.round());
+    }
+    return (width: 0, height: 0);
+  }
 
   @override
-  int get videoHeight => _player.state.height ?? 0;
+  int get videoWidth => _currentOrientedSize().width;
+
+  @override
+  int get videoHeight => _currentOrientedSize().height;
 
   @override
   bool get isPlaying => _player.state.playing;
@@ -51,11 +87,7 @@ class _MediaKitPlayerHandle implements VideoPlayerHandle {
 
   @override
   Stream<({int width, int height})> get videoSizeStream =>
-      _player.stream.videoParams.map((p) {
-        final w = p.dw ?? p.w ?? _player.state.width ?? 0;
-        final h = p.dh ?? p.h ?? _player.state.height ?? 0;
-        return (width: w, height: h);
-      });
+      _player.stream.videoParams.map(_currentOrientedSize);
 
   @override
   Stream<bool> get playingStream => _player.stream.playing;

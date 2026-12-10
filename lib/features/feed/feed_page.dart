@@ -14,6 +14,7 @@ import 'feed_controller.dart';
 import 'playback_view_tracker.dart';
 import 'widgets/playback_options_sheet.dart';
 import 'widgets/swipe_gesture_overlay.dart';
+import 'widgets/tag_editor_sheet.dart';
 
 /// Fullscreen TikTok-style vertical swipe feed backed by [PlayerPoolController]
 /// (strictly <= 3 active player instances) and [SwipeGestureOverlay].
@@ -258,7 +259,54 @@ class _FeedPageState extends ConsumerState<FeedPage> {
         );
       },
       onDeleteTap: () => _handleDeleteItem(item),
+      isDisliked: item.isDisliked,
+      onToggleDislikeTap: () => _handleToggleDisliked(item),
+      currentTags: item.tags,
+      onEditTagsTap: () => _handleEditTags(item),
     );
+  }
+
+  Future<void> _handleToggleDisliked(MediaItem item) async {
+    final nextDisliked = !item.isDisliked;
+    await ref
+        .read(feedControllerProvider.notifier)
+        .setDisliked(item, isDisliked: nextDisliked);
+    if (!mounted || !nextDisliked) return;
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(l10n.markedNotInterestedSnack),
+        action: SnackBarAction(
+          label: l10n.undoAction,
+          onPressed: () {
+            unawaited(
+              ref
+                  .read(feedControllerProvider.notifier)
+                  .setDisliked(item, isDisliked: false),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleEditTags(MediaItem item) async {
+    final allTags =
+        await ref.read(mediaStatsRepositoryProvider).getAllTags();
+    if (!mounted) return;
+    final updated = await showTagEditorSheet(
+      context: context,
+      initialTags: item.tags,
+      allKnownTags: allTags,
+      videoTitle: item.title,
+    );
+    if (updated == null || !mounted) return;
+    await ref
+        .read(feedControllerProvider.notifier)
+        .updateItemTags(item.id, updated);
   }
 
   Future<void> _handleDeleteItem(MediaItem item) async {
@@ -714,7 +762,7 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
                     ),
                     if ((widget.playbackRate - 1.0).abs() > 0.01)
                       _MetaChip('${widget.playbackRate}x'),
-                    for (final tag in widget.item.tags.take(3)) _MetaChip('#$tag'),
+                    for (final tag in widget.item.tags.take(5)) _MetaChip('#$tag'),
                   ],
                 ),
               ],

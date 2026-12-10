@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:swipe_nas_player/core/database/app_database.dart';
 import 'package:swipe_nas_player/core/models/media_item.dart';
 import 'package:swipe_nas_player/core/models/source_config.dart';
+import 'package:swipe_nas_player/core/storage/in_memory_media_stats_repository.dart';
+import 'package:swipe_nas_player/core/storage/media_stats_repository.dart';
 
 void main() {
   late AppDatabase db;
@@ -120,5 +122,163 @@ void main() {
     final trashed = await repo.queryLibrary(trashedOnly: true);
     expect(active.map((e) => e.id), isNot(contains('huge_cold')));
     expect(trashed.map((e) => e.id), ['huge_cold']);
+  });
+
+  group('disliked, tags, getAllTags, and multi-tag queryLibrary', () {
+    Future<void> runContractSuite(MediaStatsRepository repository) async {
+      await repository.upsertDiscoveredItems([
+        const MediaItem(
+          id: 'v1',
+          sourceId: 'src_1',
+          sourceType: MediaSourceType.local,
+          relativePath: 'v1.mp4',
+          title: 'Sunset Beach',
+          uri: '/v1.mp4',
+        ),
+        const MediaItem(
+          id: 'v2',
+          sourceId: 'src_1',
+          sourceType: MediaSourceType.local,
+          relativePath: 'v2.mp4',
+          title: 'Mountain Drone',
+          uri: '/v2.mp4',
+        ),
+        const MediaItem(
+          id: 'v3',
+          sourceId: 'src_2',
+          sourceType: MediaSourceType.smb,
+          relativePath: 'v3.mp4',
+          title: 'City Night',
+          uri: '/v3.mp4',
+        ),
+        const MediaItem(
+          id: 'v4_trashed',
+          sourceId: 'src_1',
+          sourceType: MediaSourceType.local,
+          relativePath: 'v4.mp4',
+          title: 'Trashed Clip',
+          uri: '/v4.mp4',
+        ),
+      ]);
+
+      // 1. setDisliked + dislikedOnly / excludeDisliked + upsert preservation.
+      await repository.setDisliked(itemId: 'v2', isDisliked: true);
+
+      // Re-upsert v2 to ensure isDisliked is preserved.
+      await repository.upsertDiscoveredItems([
+        const MediaItem(
+          id: 'v2',
+          sourceId: 'src_1',
+          sourceType: MediaSourceType.local,
+          relativePath: 'v2.mp4',
+          title: 'Mountain Drone Updated',
+          uri: '/v2.mp4',
+          sizeBytes: 2048,
+        ),
+      ]);
+
+      final dislikedItems = await repository.queryLibrary(dislikedOnly: true);
+      expect(dislikedItems.map((e) => e.id), ['v2']);
+      expect(dislikedItems.first.isDisliked, isTrue);
+      expect(dislikedItems.first.title, 'Mountain Drone Updated');
+
+      final feedVisible = await repository.queryLibrary(excludeDisliked: true);
+      expect(feedVisible.map((e) => e.id), isNot(contains('v2')));
+      expect(feedVisible.map((e) => e.id), containsAll(['v1', 'v3', 'v4_trashed']));
+
+      // Undo disliked.
+      await repository.setDisliked(itemId: 'v2', isDisliked: false);
+      expect(await repository.queryLibrary(dislikedOnly: true), isEmpty);
+
+      // 2. updateTags sanitizes and preserves aiSummary.
+      await repository.updateAiMetadata(
+        itemId: 'v1',
+        summary: 'Golden hour waves',
+        tags: const ['initial'],
+      );
+      await repository.updateTags(
+        itemId: 'v1',
+        tags: const [' #Travel ', 'Sunset', '##travel', '', '   ', '#4K'],
+      );
+      await repository.updateTags(
+        itemId: 'v2',
+        tags: const ['Drone', '#4k', 'Nature'],
+      );
+      await repository.updateTags(
+        itemId: 'v3',
+        tags: const ['City', 'Night'],
+      );
+      await repository.updateTags(
+        itemId: 'v4_trashed',
+        tags: const ['HiddenTrashTag'],
+      );
+      await repository.setTrashed(itemId: 'v4_trashed', isTrashed: true);
+
+      final v1List = await repository.queryLibrary(searchQuery: 'Sunset Beach');
+      expect(v1List, hasLength(1));
+      expect(v1List.first.aiSummary, 'Golden hour waves');
+      expect(v1List.first.tags, ['Travel', 'Sunset', '4K']);
+
+      // Re-upsert v1 to ensure tags are preserved.
+      await repository.upsertDiscoveredItems([
+        const MediaItem(
+          id: 'v1',
+          sourceId: 'src_1',
+          sourceType: MediaSourceType.local,
+          relativePath: 'v1.mp4',
+          title: 'Sunset Beach',
+          uri: '/v1.mp4',
+          sizeBytes: 999,
+        ),
+      ]);
+      final v1AfterRescan =
+          await repository.queryLibrary(searchQuery: 'Sunset Beach');
+      expect(v1AfterRescan.first.tags, ['Travel', 'Sunset', '4K']);
+
+      // 3. getAllTags excludes trashed items, deduplicates, sorts alphabetically,
+      // and supports optional sourceId filter.
+      final allTags = await repository.getAllTags();
+      expect(allTags, isNot(contains('HiddenTrashTag')));
+      expect(
+        allTags,
+        containsAll(['4K', 'City', 'Drone', 'Nature', 'Night', 'Sunset', 'Travel']),
+      );
+      // Verify alphabetical ordering (case-insensitive).
+      final sortedCopy = [...allTags]..sort((a, b) {
+          final c = a.toLowerCase().compareTo(b.toLowerCase());
+          return c != 0 ? c : a.compareTo(b);
+        });
+      expect(allTags, sortedCopy);
+
+      final src2Tags = await repository.getAllTags(sourceId: 'src_2');
+      expect(src2Tags, ['City', 'Night']);
+
+      // 4. Multi-tag queryLibrary with TagMatchMode.any and TagMatchMode.all.
+      final anyMatch = await repository.queryLibrary(
+        filterTags: const ['#travel', 'DRONE'],
+        tagMatchMode: TagMatchMode.any,
+      );
+      expect(anyMatch.map((e) => e.id), unorderedEquals(['v1', 'v2']));
+
+      final allMatch = await repository.queryLibrary(
+        filterTags: const ['4k', '#TRAVEL'],
+        tagMatchMode: TagMatchMode.all,
+      );
+      expect(allMatch.map((e) => e.id), ['v1']);
+
+      final allMatch4k = await repository.queryLibrary(
+        filterTags: const ['#4K'],
+        tagMatchMode: TagMatchMode.all,
+      );
+      expect(allMatch4k.map((e) => e.id), unorderedEquals(['v1', 'v2']));
+    }
+
+    test('DriftMediaStatsRepository satisfies full contract', () async {
+      await runContractSuite(repo);
+    });
+
+    test('InMemoryMediaStatsRepository satisfies full contract', () async {
+      await runContractSuite(InMemoryMediaStatsRepository());
+    });
   });
 }

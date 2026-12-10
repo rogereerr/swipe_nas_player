@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/l10n/app_localizations.dart';
 import '../feed_controller.dart';
 
 /// Standard discrete playback speed presets shown in the long-press menu.
@@ -19,6 +20,10 @@ Future<void> showPlaybackOptionsSheet({
   required ValueChanged<bool> onToggleClearScreen,
   required VoidCallback onCastTap,
   required VoidCallback onDeleteTap,
+  required bool isDisliked,
+  required VoidCallback onToggleDislikeTap,
+  required List<String> currentTags,
+  required VoidCallback onEditTagsTap,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -33,6 +38,12 @@ Future<void> showPlaybackOptionsSheet({
       return StatefulBuilder(
         builder: (context, setModalState) {
           final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+          final l10n = AppLocalizations.of(context);
+          final tagsPreview = currentTags.isEmpty
+              ? null
+              : currentTags.length <= 2
+                  ? currentTags.map((t) => '#$t').join(' ')
+                  : '${currentTags.take(2).map((t) => '#$t').join(' ')} +${currentTags.length - 2}';
           return Container(
             decoration: const BoxDecoration(
               color: Color(0xFF1A1A1D),
@@ -53,46 +64,46 @@ Future<void> showPlaybackOptionsSheet({
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
-                  // Top quick action card: delete / move to trash
+                  // Top quick action card: not interested, tags, delete / trash
                   Material(
                     color: const Color(0xFF28282D),
                     borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () {
-                        Navigator.of(sheetContext).pop();
-                        onDeleteTap();
-                      },
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 14,
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _SheetActionRow(
+                          icon: Icons.heart_broken_outlined,
+                          title: isDisliked
+                              ? l10n.undoNotInterested
+                              : l10n.notInterested,
+                          highlighted: isDisliked,
+                          onTap: () {
+                            Navigator.of(sheetContext).pop();
+                            onToggleDislikeTap();
+                          },
                         ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.delete_outline_rounded,
-                              color: Colors.orangeAccent,
-                              size: 22,
-                            ),
-                            SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                '清理 / 移至待清理箱',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              color: Colors.white38,
-                            ),
-                          ],
+                        const Divider(height: 1, color: Colors.white12),
+                        _SheetActionRow(
+                          icon: Icons.label_outline_rounded,
+                          title: l10n.manageTags,
+                          trailingText: tagsPreview,
+                          onTap: () {
+                            Navigator.of(sheetContext).pop();
+                            onEditTagsTap();
+                          },
                         ),
-                      ),
+                        const Divider(height: 1, color: Colors.white12),
+                        _SheetActionRow(
+                          icon: Icons.delete_outline_rounded,
+                          iconColor: Colors.orangeAccent,
+                          title: '清理 / 移至待清理箱',
+                          onTap: () {
+                            Navigator.of(sheetContext).pop();
+                            onDeleteTap();
+                          },
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -299,6 +310,7 @@ class _SheetActionRow extends StatelessWidget {
   const _SheetActionRow({
     required this.icon,
     required this.title,
+    this.iconColor,
     this.trailingText,
     this.highlighted = false,
     required this.onTap,
@@ -306,6 +318,7 @@ class _SheetActionRow extends StatelessWidget {
 
   final IconData icon;
   final String title;
+  final Color? iconColor;
   final String? trailingText;
   final bool highlighted;
   final VoidCallback onTap;
@@ -319,7 +332,7 @@ class _SheetActionRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            Icon(icon, color: accent, size: 21),
+            Icon(icon, color: iconColor ?? accent, size: 21),
             const SizedBox(width: 12),
             Text(
               title,
@@ -329,15 +342,23 @@ class _SheetActionRow extends StatelessWidget {
                 fontWeight: FontWeight.w500,
               ),
             ),
-            const Spacer(),
-            if (trailingText != null)
-              Text(
-                trailingText!,
-                style: TextStyle(
-                  color: highlighted ? const Color(0xFF00E5D4) : Colors.white54,
-                  fontSize: 12,
-                ),
-              ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: trailingText != null
+                  ? Text(
+                      trailingText!,
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: highlighted
+                            ? const Color(0xFF00E5D4)
+                            : Colors.white54,
+                        fontSize: 12,
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
             const SizedBox(width: 4),
             const Icon(
               Icons.chevron_right_rounded,

@@ -751,6 +751,21 @@ class $MediaItemsTable extends MediaItems
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _isDislikedMeta = const VerificationMeta(
+    'isDisliked',
+  );
+  @override
+  late final GeneratedColumn<bool> isDisliked = GeneratedColumn<bool>(
+    'is_disliked',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_disliked" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _isTrashedMeta = const VerificationMeta(
     'isTrashed',
   );
@@ -829,6 +844,7 @@ class $MediaItemsTable extends MediaItems
     lastPositionMs,
     completionRate,
     isFavorite,
+    isDisliked,
     isTrashed,
     aiSummary,
     aiTagsJson,
@@ -952,6 +968,12 @@ class $MediaItemsTable extends MediaItems
         isFavorite.isAcceptableOrUnknown(data['is_favorite']!, _isFavoriteMeta),
       );
     }
+    if (data.containsKey('is_disliked')) {
+      context.handle(
+        _isDislikedMeta,
+        isDisliked.isAcceptableOrUnknown(data['is_disliked']!, _isDislikedMeta),
+      );
+    }
     if (data.containsKey('is_trashed')) {
       context.handle(
         _isTrashedMeta,
@@ -1053,6 +1075,10 @@ class $MediaItemsTable extends MediaItems
         DriftSqlType.bool,
         data['${effectivePrefix}is_favorite'],
       )!,
+      isDisliked: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_disliked'],
+      )!,
       isTrashed: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}is_trashed'],
@@ -1097,6 +1123,7 @@ class MediaItemData extends DataClass implements Insertable<MediaItemData> {
   final int lastPositionMs;
   final double completionRate;
   final bool isFavorite;
+  final bool isDisliked;
   final bool isTrashed;
   final String aiSummary;
   final String aiTagsJson;
@@ -1117,6 +1144,7 @@ class MediaItemData extends DataClass implements Insertable<MediaItemData> {
     required this.lastPositionMs,
     required this.completionRate,
     required this.isFavorite,
+    required this.isDisliked,
     required this.isTrashed,
     required this.aiSummary,
     required this.aiTagsJson,
@@ -1142,6 +1170,7 @@ class MediaItemData extends DataClass implements Insertable<MediaItemData> {
     map['last_position_ms'] = Variable<int>(lastPositionMs);
     map['completion_rate'] = Variable<double>(completionRate);
     map['is_favorite'] = Variable<bool>(isFavorite);
+    map['is_disliked'] = Variable<bool>(isDisliked);
     map['is_trashed'] = Variable<bool>(isTrashed);
     map['ai_summary'] = Variable<String>(aiSummary);
     map['ai_tags_json'] = Variable<String>(aiTagsJson);
@@ -1170,6 +1199,7 @@ class MediaItemData extends DataClass implements Insertable<MediaItemData> {
       lastPositionMs: Value(lastPositionMs),
       completionRate: Value(completionRate),
       isFavorite: Value(isFavorite),
+      isDisliked: Value(isDisliked),
       isTrashed: Value(isTrashed),
       aiSummary: Value(aiSummary),
       aiTagsJson: Value(aiTagsJson),
@@ -1200,6 +1230,7 @@ class MediaItemData extends DataClass implements Insertable<MediaItemData> {
       lastPositionMs: serializer.fromJson<int>(json['lastPositionMs']),
       completionRate: serializer.fromJson<double>(json['completionRate']),
       isFavorite: serializer.fromJson<bool>(json['isFavorite']),
+      isDisliked: serializer.fromJson<bool>(json['isDisliked']),
       isTrashed: serializer.fromJson<bool>(json['isTrashed']),
       aiSummary: serializer.fromJson<String>(json['aiSummary']),
       aiTagsJson: serializer.fromJson<String>(json['aiTagsJson']),
@@ -1225,6 +1256,7 @@ class MediaItemData extends DataClass implements Insertable<MediaItemData> {
       'lastPositionMs': serializer.toJson<int>(lastPositionMs),
       'completionRate': serializer.toJson<double>(completionRate),
       'isFavorite': serializer.toJson<bool>(isFavorite),
+      'isDisliked': serializer.toJson<bool>(isDisliked),
       'isTrashed': serializer.toJson<bool>(isTrashed),
       'aiSummary': serializer.toJson<String>(aiSummary),
       'aiTagsJson': serializer.toJson<String>(aiTagsJson),
@@ -1248,6 +1280,7 @@ class MediaItemData extends DataClass implements Insertable<MediaItemData> {
     int? lastPositionMs,
     double? completionRate,
     bool? isFavorite,
+    bool? isDisliked,
     bool? isTrashed,
     String? aiSummary,
     String? aiTagsJson,
@@ -1268,6 +1301,7 @@ class MediaItemData extends DataClass implements Insertable<MediaItemData> {
     lastPositionMs: lastPositionMs ?? this.lastPositionMs,
     completionRate: completionRate ?? this.completionRate,
     isFavorite: isFavorite ?? this.isFavorite,
+    isDisliked: isDisliked ?? this.isDisliked,
     isTrashed: isTrashed ?? this.isTrashed,
     aiSummary: aiSummary ?? this.aiSummary,
     aiTagsJson: aiTagsJson ?? this.aiTagsJson,
@@ -1306,6 +1340,9 @@ class MediaItemData extends DataClass implements Insertable<MediaItemData> {
       isFavorite: data.isFavorite.present
           ? data.isFavorite.value
           : this.isFavorite,
+      isDisliked: data.isDisliked.present
+          ? data.isDisliked.value
+          : this.isDisliked,
       isTrashed: data.isTrashed.present ? data.isTrashed.value : this.isTrashed,
       aiSummary: data.aiSummary.present ? data.aiSummary.value : this.aiSummary,
       aiTagsJson: data.aiTagsJson.present
@@ -1335,6 +1372,7 @@ class MediaItemData extends DataClass implements Insertable<MediaItemData> {
           ..write('lastPositionMs: $lastPositionMs, ')
           ..write('completionRate: $completionRate, ')
           ..write('isFavorite: $isFavorite, ')
+          ..write('isDisliked: $isDisliked, ')
           ..write('isTrashed: $isTrashed, ')
           ..write('aiSummary: $aiSummary, ')
           ..write('aiTagsJson: $aiTagsJson, ')
@@ -1360,6 +1398,7 @@ class MediaItemData extends DataClass implements Insertable<MediaItemData> {
     lastPositionMs,
     completionRate,
     isFavorite,
+    isDisliked,
     isTrashed,
     aiSummary,
     aiTagsJson,
@@ -1384,6 +1423,7 @@ class MediaItemData extends DataClass implements Insertable<MediaItemData> {
           other.lastPositionMs == this.lastPositionMs &&
           other.completionRate == this.completionRate &&
           other.isFavorite == this.isFavorite &&
+          other.isDisliked == this.isDisliked &&
           other.isTrashed == this.isTrashed &&
           other.aiSummary == this.aiSummary &&
           other.aiTagsJson == this.aiTagsJson &&
@@ -1406,6 +1446,7 @@ class MediaItemsCompanion extends UpdateCompanion<MediaItemData> {
   final Value<int> lastPositionMs;
   final Value<double> completionRate;
   final Value<bool> isFavorite;
+  final Value<bool> isDisliked;
   final Value<bool> isTrashed;
   final Value<String> aiSummary;
   final Value<String> aiTagsJson;
@@ -1427,6 +1468,7 @@ class MediaItemsCompanion extends UpdateCompanion<MediaItemData> {
     this.lastPositionMs = const Value.absent(),
     this.completionRate = const Value.absent(),
     this.isFavorite = const Value.absent(),
+    this.isDisliked = const Value.absent(),
     this.isTrashed = const Value.absent(),
     this.aiSummary = const Value.absent(),
     this.aiTagsJson = const Value.absent(),
@@ -1449,6 +1491,7 @@ class MediaItemsCompanion extends UpdateCompanion<MediaItemData> {
     this.lastPositionMs = const Value.absent(),
     this.completionRate = const Value.absent(),
     this.isFavorite = const Value.absent(),
+    this.isDisliked = const Value.absent(),
     this.isTrashed = const Value.absent(),
     this.aiSummary = const Value.absent(),
     this.aiTagsJson = const Value.absent(),
@@ -1476,6 +1519,7 @@ class MediaItemsCompanion extends UpdateCompanion<MediaItemData> {
     Expression<int>? lastPositionMs,
     Expression<double>? completionRate,
     Expression<bool>? isFavorite,
+    Expression<bool>? isDisliked,
     Expression<bool>? isTrashed,
     Expression<String>? aiSummary,
     Expression<String>? aiTagsJson,
@@ -1498,6 +1542,7 @@ class MediaItemsCompanion extends UpdateCompanion<MediaItemData> {
       if (lastPositionMs != null) 'last_position_ms': lastPositionMs,
       if (completionRate != null) 'completion_rate': completionRate,
       if (isFavorite != null) 'is_favorite': isFavorite,
+      if (isDisliked != null) 'is_disliked': isDisliked,
       if (isTrashed != null) 'is_trashed': isTrashed,
       if (aiSummary != null) 'ai_summary': aiSummary,
       if (aiTagsJson != null) 'ai_tags_json': aiTagsJson,
@@ -1522,6 +1567,7 @@ class MediaItemsCompanion extends UpdateCompanion<MediaItemData> {
     Value<int>? lastPositionMs,
     Value<double>? completionRate,
     Value<bool>? isFavorite,
+    Value<bool>? isDisliked,
     Value<bool>? isTrashed,
     Value<String>? aiSummary,
     Value<String>? aiTagsJson,
@@ -1544,6 +1590,7 @@ class MediaItemsCompanion extends UpdateCompanion<MediaItemData> {
       lastPositionMs: lastPositionMs ?? this.lastPositionMs,
       completionRate: completionRate ?? this.completionRate,
       isFavorite: isFavorite ?? this.isFavorite,
+      isDisliked: isDisliked ?? this.isDisliked,
       isTrashed: isTrashed ?? this.isTrashed,
       aiSummary: aiSummary ?? this.aiSummary,
       aiTagsJson: aiTagsJson ?? this.aiTagsJson,
@@ -1598,6 +1645,9 @@ class MediaItemsCompanion extends UpdateCompanion<MediaItemData> {
     if (isFavorite.present) {
       map['is_favorite'] = Variable<bool>(isFavorite.value);
     }
+    if (isDisliked.present) {
+      map['is_disliked'] = Variable<bool>(isDisliked.value);
+    }
     if (isTrashed.present) {
       map['is_trashed'] = Variable<bool>(isTrashed.value);
     }
@@ -1636,6 +1686,7 @@ class MediaItemsCompanion extends UpdateCompanion<MediaItemData> {
           ..write('lastPositionMs: $lastPositionMs, ')
           ..write('completionRate: $completionRate, ')
           ..write('isFavorite: $isFavorite, ')
+          ..write('isDisliked: $isDisliked, ')
           ..write('isTrashed: $isTrashed, ')
           ..write('aiSummary: $aiSummary, ')
           ..write('aiTagsJson: $aiTagsJson, ')
@@ -1668,6 +1719,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'idx_media_items_favorite',
     'CREATE INDEX idx_media_items_favorite ON media_items (is_favorite)',
   );
+  late final Index idxMediaItemsDisliked = Index(
+    'idx_media_items_disliked',
+    'CREATE INDEX idx_media_items_disliked ON media_items (is_disliked)',
+  );
   late final Index idxMediaItemsTrashed = Index(
     'idx_media_items_trashed',
     'CREATE INDEX idx_media_items_trashed ON media_items (is_trashed)',
@@ -1683,6 +1738,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxMediaItemsPlayCount,
     idxMediaItemsSizeBytes,
     idxMediaItemsFavorite,
+    idxMediaItemsDisliked,
     idxMediaItemsTrashed,
   ];
 }
@@ -2007,6 +2063,7 @@ typedef $$MediaItemsTableCreateCompanionBuilder =
       Value<int> lastPositionMs,
       Value<double> completionRate,
       Value<bool> isFavorite,
+      Value<bool> isDisliked,
       Value<bool> isTrashed,
       Value<String> aiSummary,
       Value<String> aiTagsJson,
@@ -2030,6 +2087,7 @@ typedef $$MediaItemsTableUpdateCompanionBuilder =
       Value<int> lastPositionMs,
       Value<double> completionRate,
       Value<bool> isFavorite,
+      Value<bool> isDisliked,
       Value<bool> isTrashed,
       Value<String> aiSummary,
       Value<String> aiTagsJson,
@@ -2114,6 +2172,11 @@ class $$MediaItemsTableFilterComposer
 
   ColumnFilters<bool> get isFavorite => $composableBuilder(
     column: $table.isFavorite,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isDisliked => $composableBuilder(
+    column: $table.isDisliked,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2222,6 +2285,11 @@ class $$MediaItemsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get isDisliked => $composableBuilder(
+    column: $table.isDisliked,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get isTrashed => $composableBuilder(
     column: $table.isTrashed,
     builder: (column) => ColumnOrderings(column),
@@ -2313,6 +2381,11 @@ class $$MediaItemsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<bool> get isDisliked => $composableBuilder(
+    column: $table.isDisliked,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<bool> get isTrashed =>
       $composableBuilder(column: $table.isTrashed, builder: (column) => column);
 
@@ -2378,6 +2451,7 @@ class $$MediaItemsTableTableManager
                 Value<int> lastPositionMs = const Value.absent(),
                 Value<double> completionRate = const Value.absent(),
                 Value<bool> isFavorite = const Value.absent(),
+                Value<bool> isDisliked = const Value.absent(),
                 Value<bool> isTrashed = const Value.absent(),
                 Value<String> aiSummary = const Value.absent(),
                 Value<String> aiTagsJson = const Value.absent(),
@@ -2399,6 +2473,7 @@ class $$MediaItemsTableTableManager
                 lastPositionMs: lastPositionMs,
                 completionRate: completionRate,
                 isFavorite: isFavorite,
+                isDisliked: isDisliked,
                 isTrashed: isTrashed,
                 aiSummary: aiSummary,
                 aiTagsJson: aiTagsJson,
@@ -2422,6 +2497,7 @@ class $$MediaItemsTableTableManager
                 Value<int> lastPositionMs = const Value.absent(),
                 Value<double> completionRate = const Value.absent(),
                 Value<bool> isFavorite = const Value.absent(),
+                Value<bool> isDisliked = const Value.absent(),
                 Value<bool> isTrashed = const Value.absent(),
                 Value<String> aiSummary = const Value.absent(),
                 Value<String> aiTagsJson = const Value.absent(),
@@ -2443,6 +2519,7 @@ class $$MediaItemsTableTableManager
                 lastPositionMs: lastPositionMs,
                 completionRate: completionRate,
                 isFavorite: isFavorite,
+                isDisliked: isDisliked,
                 isTrashed: isTrashed,
                 aiSummary: aiSummary,
                 aiTagsJson: aiTagsJson,

@@ -510,6 +510,15 @@ class AppLocalizations {
   // Feed & Options
   String get favorite => _tr('favorite');
   String get favorited => _tr('favorited');
+  String get notInterested => _tr('notInterested');
+  String get undoNotInterested => _tr('undoNotInterested');
+  String get markedNotInterestedSnack => _tr('markedNotInterestedSnack');
+  String get undoAction => _tr('undoAction');
+  String get manageTags => _tr('manageTags');
+  String get tagInputHint => _tr('tagInputHint');
+  String get addTagButton => _tr('addTagButton');
+  String get saveButton => _tr('saveButton');
+  String get existingTagsTitle => _tr('existingTagsTitle');
   String get enterFullscreen => _tr('enterFullscreen');
   String get exitFullscreen => _tr('exitFullscreen');
   String get exitClearScreen => _tr('exitClearScreen');
@@ -526,8 +535,18 @@ class AppLocalizations {
   String get allSources => _tr('allSources');
   String get filterAll => _tr('filterAll');
   String get filterFavorites => _tr('filterFavorites');
+  String get filterDisliked => _tr('filterDisliked');
   String get filterTrash => _tr('filterTrash');
   String get searchLibraryHint => _tr('searchLibraryHint');
+  String get tagMatchAny => _tr('tagMatchAny');
+  String get tagMatchAll => _tr('tagMatchAll');
+  String get clearTagFilter => _tr('clearTagFilter');
+  String get batchSelect => _tr('batchSelect');
+  String get exitBatchSelect => _tr('exitBatchSelect');
+  String get selectAll => _tr('selectAll');
+  String get deselectAll => _tr('deselectAll');
+  String get restoreInterested => _tr('restoreInterested');
+  String get deleteSelected => _tr('deleteSelected');
 
   String currentLanguageDisplayName(String localeCode) {
     if (localeCode == 'system') {
@@ -601,6 +620,15 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'testingConnection': '测试中...',
     'favorite': '收藏',
     'favorited': '已收藏',
+    'notInterested': '不感兴趣',
+    'undoNotInterested': '取消不感兴趣',
+    'markedNotInterestedSnack': '已标记为不感兴趣，后续刷片将不再推荐',
+    'undoAction': '撤销',
+    'manageTags': '管理标签',
+    'tagInputHint': '输入标签（可用逗号分隔）…',
+    'addTagButton': '添加',
+    'saveButton': '保存',
+    'existingTagsTitle': '已有标签',
     'enterFullscreen': '全屏观看',
     'exitFullscreen': '退出全屏',
     'exitClearScreen': '退出清屏',
@@ -615,8 +643,18 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'allSources': '全部源',
     'filterAll': '全部',
     'filterFavorites': '收藏',
+    'filterDisliked': '不感兴趣',
     'filterTrash': '待清理箱',
     'searchLibraryHint': '搜索片名或标签…',
+    'tagMatchAny': '满足任一',
+    'tagMatchAll': '同时满足',
+    'clearTagFilter': '清除标签筛选',
+    'batchSelect': '批量选择',
+    'exitBatchSelect': '退出多选',
+    'selectAll': '全选',
+    'deselectAll': '取消全选',
+    'restoreInterested': '恢复推荐',
+    'deleteSelected': '删除所选',
   },
   'zh_Hant': {
     'tabFeed': '刷片',
@@ -659,6 +697,15 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'testingConnection': '測試中...',
     'favorite': '收藏',
     'favorited': '已收藏',
+    'notInterested': '不感興趣',
+    'undoNotInterested': '取消不感興趣',
+    'markedNotInterestedSnack': '已標記為不感興趣，後續刷片將不再推薦',
+    'undoAction': '復原',
+    'manageTags': '管理標籤',
+    'tagInputHint': '輸入標籤（可用逗號分隔）…',
+    'addTagButton': '新增',
+    'saveButton': '儲存',
+    'existingTagsTitle': '現有標籤',
     'enterFullscreen': '全螢幕觀看',
     'exitFullscreen': '結束全螢幕',
     'exitClearScreen': '結束清屏',
@@ -673,8 +720,18 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'allSources': '全部來源',
     'filterAll': '全部',
     'filterFavorites': '收藏',
+    'filterDisliked': '不感興趣',
     'filterTrash': '待清理區',
     'searchLibraryHint': '搜尋片名或標籤…',
+    'tagMatchAny': '符合任一',
+    'tagMatchAll': '全部符合',
+    'clearTagFilter': '清除標籤篩選',
+    'batchSelect': '批次選取',
+    'exitBatchSelect': '結束多選',
+    'selectAll': '全選',
+    'deselectAll': '取消全選',
+    'restoreInterested': '恢復推薦',
+    'deleteSelected': '刪除所選',
   },
   'en': {
     'tabFeed': 'Feed',
@@ -720,6 +777,15 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'testingConnection': 'Testing...',
     'favorite': 'Save',
     'favorited': 'Saved',
+    'notInterested': 'Not Interested',
+    'undoNotInterested': 'Restore to Feed',
+    'markedNotInterestedSnack': 'Marked as not interested and hidden from feed',
+    'undoAction': 'Undo',
+    'manageTags': 'Manage Tags',
+    'tagInputHint': 'Add tag (comma-separated)...',
+    'addTagButton': 'Add',
+    'saveButton': 'Save',
+    'existingTagsTitle': 'Existing Tags',
     'enterFullscreen': 'Fullscreen',
     'exitFullscreen': 'Exit Full',
     'exitClearScreen': 'Show UI',
@@ -735,8 +801,18 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'allSources': 'All Sources',
     'filterAll': 'All',
     'filterFavorites': 'Saved',
+    'filterDisliked': 'Disliked',
     'filterTrash': 'Trash',
     'searchLibraryHint': 'Search title or tags...',
+    'tagMatchAny': 'Match Any',
+    'tagMatchAll': 'Match All',
+    'clearTagFilter': 'Clear Tag Filter',
+    'batchSelect': 'Select',
+    'exitBatchSelect': 'Done',
+    'selectAll': 'Select All',
+    'deselectAll': 'Deselect All',
+    'restoreInterested': 'Restore',
+    'deleteSelected': 'Delete Selected',
   },
   'ja': {
     'tabFeed': 'フィード',
@@ -779,6 +855,15 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'testingConnection': 'テスト中...',
     'favorite': '保存',
     'favorited': '保存済み',
+    'notInterested': '興味なし',
+    'undoNotInterested': '興味なしを解除',
+    'markedNotInterestedSnack': '興味なしに設定しました（フィードから非表示）',
+    'undoAction': '元に戻す',
+    'manageTags': 'タグ管理',
+    'tagInputHint': 'タグを入力（カンマ区切り）…',
+    'addTagButton': '追加',
+    'saveButton': '保存',
+    'existingTagsTitle': '既存のタグ',
     'enterFullscreen': '全画面表示',
     'exitFullscreen': '全画面終了',
     'exitClearScreen': 'UIを表示',
@@ -793,8 +878,18 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'allSources': 'すべて',
     'filterAll': 'すべて',
     'filterFavorites': 'お気に入り',
+    'filterDisliked': '興味なし',
     'filterTrash': 'ゴミ箱',
     'searchLibraryHint': 'タイトルやタグを検索…',
+    'tagMatchAny': 'いずれかに一致',
+    'tagMatchAll': 'すべてに一致',
+    'clearTagFilter': 'タグ絞り込みを解除',
+    'batchSelect': '複数選択',
+    'exitBatchSelect': '選択終了',
+    'selectAll': 'すべて選択',
+    'deselectAll': '選択解除',
+    'restoreInterested': 'おすすめに復元',
+    'deleteSelected': '選択を削除',
   },
   'ko': {
     'tabFeed': '피드',
@@ -837,6 +932,15 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'testingConnection': '테스트 중...',
     'favorite': '즐겨찾기',
     'favorited': '저장됨',
+    'notInterested': '관심 없음',
+    'undoNotInterested': '관심 없음 해제',
+    'markedNotInterestedSnack': '관심 없음으로 표시되어 피드에서 숨겨집니다',
+    'undoAction': '실행 취소',
+    'manageTags': '태그 관리',
+    'tagInputHint': '태그 입력(쉼표로 구분)…',
+    'addTagButton': '추가',
+    'saveButton': '저장',
+    'existingTagsTitle': '기존 태그',
     'enterFullscreen': '전체화면',
     'exitFullscreen': '나가기',
     'exitClearScreen': 'UI 표시',
@@ -851,8 +955,18 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'allSources': '전체 소스',
     'filterAll': '전체',
     'filterFavorites': '즐겨찾기',
+    'filterDisliked': '관심 없음',
     'filterTrash': '휴지통',
     'searchLibraryHint': '제목 또는 태그 검색…',
+    'tagMatchAny': '하나라도 일치',
+    'tagMatchAll': '모두 일치',
+    'clearTagFilter': '태그 필터 지우기',
+    'batchSelect': '일괄 선택',
+    'exitBatchSelect': '선택 종료',
+    'selectAll': '전체 선택',
+    'deselectAll': '선택 해제',
+    'restoreInterested': '추천 복원',
+    'deleteSelected': '선택 삭제',
   },
   'fr': {
     'tabFeed': 'Flux',

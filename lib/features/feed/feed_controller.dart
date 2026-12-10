@@ -7,6 +7,7 @@ import '../../core/models/media_item.dart';
 import '../../core/models/source_config.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/sources/media_source.dart';
+import '../../core/storage/media_stats_repository.dart';
 
 /// Playback queue ordering modes supported by the swipe feed.
 enum FeedPlaybackMode {
@@ -112,6 +113,7 @@ class FeedController extends Notifier<FeedState> {
     final discovered = await repo.queryLibrary(
       sort: LibrarySort.newestAdded,
       trashedOnly: false,
+      excludeDisliked: true,
     );
     _rawItems = discovered;
     final ordered = _applyOrder(discovered, state.playbackMode);
@@ -175,6 +177,27 @@ class FeedController extends Notifier<FeedState> {
           isFavorite: nextFav,
         );
     _updateLocalItem(item.id, (old) => old.copyWith(isFavorite: nextFav));
+  }
+
+  Future<void> setDisliked(MediaItem item, {required bool isDisliked}) async {
+    await ref.read(mediaStatsRepositoryProvider).setDisliked(
+          itemId: item.id,
+          isDisliked: isDisliked,
+        );
+    if (isDisliked) {
+      removeFromFeed(item.id);
+    } else {
+      await reloadFromRepository(focusItemId: item.id);
+    }
+  }
+
+  Future<void> updateItemTags(String itemId, List<String> rawTags) async {
+    final cleanTags = sanitizeMediaTags(rawTags);
+    await ref.read(mediaStatsRepositoryProvider).updateTags(
+          itemId: itemId,
+          tags: cleanTags,
+        );
+    _updateLocalItem(itemId, (old) => old.copyWith(tags: cleanTags));
   }
 
   Future<void> recordPlayback({

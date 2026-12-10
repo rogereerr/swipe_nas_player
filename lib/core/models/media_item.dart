@@ -16,6 +16,12 @@ enum LibrarySort {
   coldLargeFirst,
 }
 
+/// Matching strategy when filtering media items by multiple tags.
+enum TagMatchMode {
+  any,
+  all,
+}
+
 /// Core domain model representing a playable video, its local usage stats,
 /// trash status, and Phase 2 local-AI metadata.
 class MediaItem {
@@ -34,6 +40,7 @@ class MediaItem {
     this.lastPositionMs = 0,
     this.completionRate = 0.0,
     this.isFavorite = false,
+    this.isDisliked = false,
     this.isTrashed = false,
     this.aiSummary = '',
     this.tags = const [],
@@ -55,6 +62,7 @@ class MediaItem {
   final int lastPositionMs;
   final double completionRate;
   final bool isFavorite;
+  final bool isDisliked;
   final bool isTrashed;
   final String aiSummary;
   final List<String> tags;
@@ -76,6 +84,7 @@ class MediaItem {
     int? lastPositionMs,
     double? completionRate,
     bool? isFavorite,
+    bool? isDisliked,
     bool? isTrashed,
     String? aiSummary,
     List<String>? tags,
@@ -97,6 +106,7 @@ class MediaItem {
       lastPositionMs: lastPositionMs ?? this.lastPositionMs,
       completionRate: completionRate ?? this.completionRate,
       isFavorite: isFavorite ?? this.isFavorite,
+      isDisliked: isDisliked ?? this.isDisliked,
       isTrashed: isTrashed ?? this.isTrashed,
       aiSummary: aiSummary ?? this.aiSummary,
       tags: tags ?? this.tags,

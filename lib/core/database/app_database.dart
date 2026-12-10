@@ -33,6 +33,7 @@ class MediaSources extends Table {
 @TableIndex(name: 'idx_media_items_play_count', columns: {#playCount})
 @TableIndex(name: 'idx_media_items_size_bytes', columns: {#sizeBytes})
 @TableIndex(name: 'idx_media_items_favorite', columns: {#isFavorite})
+@TableIndex(name: 'idx_media_items_disliked', columns: {#isDisliked})
 @TableIndex(name: 'idx_media_items_trashed', columns: {#isTrashed})
 @DataClassName('MediaItemData')
 class MediaItems extends Table {
@@ -50,6 +51,7 @@ class MediaItems extends Table {
   IntColumn get lastPositionMs => integer().withDefault(const Constant(0))();
   RealColumn get completionRate => real().withDefault(const Constant(0.0))();
   BoolColumn get isFavorite => boolean().withDefault(const Constant(false))();
+  BoolColumn get isDisliked => boolean().withDefault(const Constant(false))();
   BoolColumn get isTrashed => boolean().withDefault(const Constant(false))();
   TextColumn get aiSummary => text().withDefault(const Constant(''))();
   TextColumn get aiTagsJson => text().withDefault(const Constant('[]'))();
@@ -65,7 +67,17 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) => m.createAll(),
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await m.addColumn(mediaItems, mediaItems.isDisliked);
+          }
+        },
+      );
 }
 
 /// Drift SQLite implementation of [MediaStatsRepository].
@@ -137,6 +149,7 @@ class DriftMediaStatsRepository implements MediaStatsRepository {
                   lastPositionMs: Value(item.lastPositionMs),
                   completionRate: Value(item.completionRate),
                   isFavorite: Value(item.isFavorite),
+                  isDisliked: Value(item.isDisliked),
                   isTrashed: Value(item.isTrashed),
                   aiSummary: Value(item.aiSummary),
                   aiTagsJson: Value(jsonEncode(item.tags)),
@@ -145,7 +158,7 @@ class DriftMediaStatsRepository implements MediaStatsRepository {
                 ),
               );
         } else {
-          // Preserve playback stats, favorite, trash status, and AI tags.
+          // Preserve playback stats, favorite, disliked, trash status, and AI tags.
           await (_db.update(_db.mediaItems)..where((t) => t.id.equals(item.id)))
               .write(
             MediaItemsCompanion(
@@ -209,6 +222,19 @@ class DriftMediaStatsRepository implements MediaStatsRepository {
   }
 
   @override
+  Future<void> setDisliked({
+    required String itemId,
+    required bool isDisliked,
+  }) async {
+    await (_db.update(_db.mediaItems)..where((t) => t.id.equals(itemId))).write(
+      MediaItemsCompanion(
+        isDisliked: Value(isDisliked),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  @override
   Future<void> setTrashed({
     required String itemId,
     required bool isTrashed,
@@ -221,6 +247,49 @@ class DriftMediaStatsRepository implements MediaStatsRepository {
         updatedAt: Value(DateTime.now()),
       ),
     );
+  }
+
+  @override
+  Future<void> updateTags({
+    required String itemId,
+    required List<String> tags,
+  }) async {
+    final cleanTags = sanitizeMediaTags(tags);
+    await (_db.update(_db.mediaItems)..where((t) => t.id.equals(itemId))).write(
+      MediaItemsCompanion(
+        aiTagsJson: Value(jsonEncode(cleanTags)),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  @override
+  Future<List<String>> getAllTags({String? sourceId}) async {
+    final stmt = _db.select(_db.mediaItems)
+      ..where((t) {
+        Expression<bool> cond = t.isTrashed.equals(false);
+        if (sourceId != null) {
+          cond = cond & t.sourceId.equals(sourceId);
+        }
+        return cond;
+      });
+    final rows = await stmt.get();
+    final tagSet = <String>{};
+    for (final row in rows) {
+      final item = _itemFromRow(row);
+      for (final tag in item.tags) {
+        final trimmed = tag.trim();
+        if (trimmed.isNotEmpty) {
+          tagSet.add(trimmed);
+        }
+      }
+    }
+    final list = tagSet.toList()
+      ..sort((a, b) {
+        final cmp = a.toLowerCase().compareTo(b.toLowerCase());
+        return cmp != 0 ? cmp : a.compareTo(b);
+      });
+    return List<String>.unmodifiable(list);
   }
 
   @override
@@ -249,6 +318,10 @@ class DriftMediaStatsRepository implements MediaStatsRepository {
     LibrarySort sort = LibrarySort.newestAdded,
     bool favoritesOnly = false,
     bool trashedOnly = false,
+    bool dislikedOnly = false,
+    bool excludeDisliked = false,
+    List<String> filterTags = const [],
+    TagMatchMode tagMatchMode = TagMatchMode.any,
     String? searchQuery,
   }) async {
     final stmt = _db.select(_db.mediaItems)
@@ -256,6 +329,11 @@ class DriftMediaStatsRepository implements MediaStatsRepository {
         Expression<bool> cond = t.isTrashed.equals(trashedOnly);
         if (sourceId != null) {
           cond = cond & t.sourceId.equals(sourceId);
+        }
+        if (dislikedOnly) {
+          cond = cond & t.isDisliked.equals(true);
+        } else if (excludeDisliked) {
+          cond = cond & t.isDisliked.equals(false);
         }
         if (favoritesOnly) {
           cond = cond & t.isFavorite.equals(true);
@@ -273,7 +351,24 @@ class DriftMediaStatsRepository implements MediaStatsRepository {
       ..orderBy(_orderTermsFor(sort));
 
     final rows = await stmt.get();
-    return rows.map(_itemFromRow).toList(growable: false);
+    final items = rows.map(_itemFromRow);
+    final normalizedFilterTags = sanitizeMediaTags(filterTags)
+        .map((t) => t.toLowerCase())
+        .toList(growable: false);
+    if (normalizedFilterTags.isEmpty) {
+      return items.toList(growable: false);
+    }
+    return items.where((item) {
+      final itemTags = sanitizeMediaTags(item.tags)
+          .map((t) => t.toLowerCase())
+          .toSet();
+      return switch (tagMatchMode) {
+        TagMatchMode.any =>
+          normalizedFilterTags.any((t) => itemTags.contains(t)),
+        TagMatchMode.all =>
+          normalizedFilterTags.every((t) => itemTags.contains(t)),
+      };
+    }).toList(growable: false);
   }
 
   @override
@@ -370,6 +465,7 @@ class DriftMediaStatsRepository implements MediaStatsRepository {
       lastPositionMs: row.lastPositionMs,
       completionRate: row.completionRate,
       isFavorite: row.isFavorite,
+      isDisliked: row.isDisliked,
       isTrashed: row.isTrashed,
       aiSummary: row.aiSummary,
       tags: parsedTags,
