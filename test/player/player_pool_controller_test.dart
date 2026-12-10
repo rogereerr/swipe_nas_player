@@ -19,6 +19,10 @@ class FakePlayerHandle implements VideoPlayerHandle {
   Duration currentPosition = Duration.zero;
   @override
   Duration currentDuration = const Duration(seconds: 60);
+  @override
+  int get videoWidth => 1920;
+  @override
+  int get videoHeight => 1080;
 
   @override
   bool get isPlaying => _playing;
@@ -29,6 +33,9 @@ class FakePlayerHandle implements VideoPlayerHandle {
   Stream<Duration> get positionStream => const Stream.empty();
   @override
   Stream<Duration> get durationStream => const Stream.empty();
+  @override
+  Stream<({int width, int height})> get videoSizeStream =>
+      const Stream.empty();
   @override
   Stream<bool> get playingStream => const Stream.empty();
   @override

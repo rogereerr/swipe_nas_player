@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 /// - Single tap: toggle play/pause with transient center icon.
 /// - Double tap: toggle favorite with heart burst animation.
 /// - Horizontal drag: scrub seek position with center time HUD.
-/// - Right-third long-press + vertical drag: continuous speed control
-///   (`0.5x ~ 5.0x`, starting at `2.0x`), snapping back to `1.0x` on release.
+/// - Long press: open unified playback options sheet (speed, cast, audio-only,
+///   clear-screen, playback mode, delete).
 /// - Pinch zoom & pan via [InteractiveViewer] (`1.0x ~ 4.0x`).
 class SwipeGestureOverlay extends StatefulWidget {
   const SwipeGestureOverlay({
@@ -17,7 +17,7 @@ class SwipeGestureOverlay extends StatefulWidget {
     required this.onTogglePlayPause,
     required this.onDoubleTapFavorite,
     required this.onSeek,
-    required this.onSpeedChanged,
+    this.onLongPressMenu,
   });
 
   final Widget child;
@@ -27,7 +27,7 @@ class SwipeGestureOverlay extends StatefulWidget {
   final VoidCallback onTogglePlayPause;
   final VoidCallback onDoubleTapFavorite;
   final ValueChanged<Duration> onSeek;
-  final ValueChanged<double> onSpeedChanged;
+  final VoidCallback? onLongPressMenu;
 
   @override
   State<SwipeGestureOverlay> createState() => _SwipeGestureOverlayState();
@@ -37,10 +37,6 @@ class _SwipeGestureOverlayState extends State<SwipeGestureOverlay> {
   bool _isSeeking = false;
   Duration _seekPreview = Duration.zero;
   int _seekDeltaSeconds = 0;
-
-  bool _isSpeedBoosting = false;
-  double _currentSpeed = 1.0;
-  double _longPressStartY = 0;
 
   bool _showHeartBurst = false;
 
@@ -76,43 +72,6 @@ class _SwipeGestureOverlayState extends State<SwipeGestureOverlay> {
     widget.onSeek(target);
   }
 
-  void _handleLongPressStart(
-    LongPressStartDetails details,
-    double viewportWidth,
-  ) {
-    // Activate continuous variable speed on the right 1/3 region (or anywhere
-    // when viewport is compact).
-    if (details.localPosition.dx < viewportWidth * (2 / 3)) return;
-    setState(() {
-      _isSpeedBoosting = true;
-      _currentSpeed = 2.0;
-      _longPressStartY = details.localPosition.dy;
-    });
-    widget.onSpeedChanged(_currentSpeed);
-  }
-
-  void _handleLongPressMoveUpdate(LongPressMoveUpdateDetails details) {
-    if (!_isSpeedBoosting) return;
-    // Dragging UP (negative dy delta) accelerates up to 5.0x;
-    // dragging DOWN (positive dy delta) slows down to 0.5x.
-    final dy = _longPressStartY - details.localPosition.dy;
-    final rawRate = 2.0 + (dy / 60.0);
-    final stepped = ((rawRate * 10).round() / 10.0).clamp(0.5, 5.0);
-    if ((stepped - _currentSpeed).abs() >= 0.05) {
-      setState(() => _currentSpeed = stepped);
-      widget.onSpeedChanged(_currentSpeed);
-    }
-  }
-
-  void _handleLongPressEnd(LongPressEndDetails details) {
-    if (!_isSpeedBoosting) return;
-    setState(() {
-      _isSpeedBoosting = false;
-      _currentSpeed = 1.0;
-    });
-    widget.onSpeedChanged(1.0);
-  }
-
   void _handleDoubleTap() {
     widget.onDoubleTapFavorite();
     setState(() => _showHeartBurst = true);
@@ -143,9 +102,7 @@ class _SwipeGestureOverlayState extends State<SwipeGestureOverlay> {
           onHorizontalDragStart: _handleHorizontalDragStart,
           onHorizontalDragUpdate: (d) => _handleHorizontalDragUpdate(d, width),
           onHorizontalDragEnd: _handleHorizontalDragEnd,
-          onLongPressStart: (d) => _handleLongPressStart(d, width),
-          onLongPressMoveUpdate: _handleLongPressMoveUpdate,
-          onLongPressEnd: _handleLongPressEnd,
+          onLongPress: widget.onLongPressMenu,
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -198,32 +155,6 @@ class _SwipeGestureOverlayState extends State<SwipeGestureOverlay> {
                         color: Colors.white,
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              if (_isSpeedBoosting)
-                Positioned(
-                  top: 48,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: Container(
-                      key: const Key('speed_hud'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.deepPurple.withValues(alpha: 0.88),
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: Text(
-                        '⚡ ${_currentSpeed.toStringAsFixed(1)}x 倍速播放中 (上下滑动调速)',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                        ),
                       ),
                     ),
                   ),

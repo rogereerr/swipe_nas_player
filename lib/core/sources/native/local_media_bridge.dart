@@ -5,7 +5,8 @@ import 'package:flutter/services.dart';
 import '../../models/media_item.dart';
 import '../media_source.dart';
 
-/// Platform bridge calling Android's `MediaStore` and runtime permission APIs.
+/// Platform bridge calling Android's `MediaStore`, hardware thumbnail extractor,
+/// cast settings, and runtime permission APIs.
 ///
 /// Immediately short-circuits on non-Android platforms and falls back cleanly
 /// in headless tests where the Android platform channel is not registered.
@@ -67,6 +68,39 @@ class LocalMediaBridge {
       return const [];
     } on PlatformException {
       return const [];
+    }
+  }
+
+  /// Extracts a local video thumbnail using Android's hardware `ThumbnailUtils`
+  /// / `MediaMetadataRetriever` into [outputPath].
+  static Future<bool> extractLocalThumbnail({
+    required String videoPath,
+    required String outputPath,
+  }) async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'extractLocalThumbnail',
+        {'videoPath': videoPath, 'outputPath': outputPath},
+      );
+      return ok ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Opens the Android system Cast / Wireless Display settings panel.
+  static Future<bool> openCastSettings() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('openCastSettings');
+      return ok ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
     }
   }
 }

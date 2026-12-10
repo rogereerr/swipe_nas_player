@@ -1,17 +1,25 @@
 package dev.openswipe.swipe_nas_player
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
+import android.util.Size
 import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : FlutterFragmentActivity() {
     private val privacyChannel = "dev.openswipe.swipe_nas_player/privacy"
@@ -58,9 +66,98 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                         }.start()
                     }
+                    "extractLocalThumbnail" -> {
+                        val videoPath = call.argument<String>("videoPath") ?: ""
+                        val outputPath = call.argument<String>("outputPath") ?: ""
+                        Thread {
+                            val ok = extractLocalThumbnail(videoPath, outputPath)
+                            runOnUiThread { result.success(ok) }
+                        }.start()
+                    }
+                    "openCastSettings" -> {
+                        val opened = openSystemCastSettings()
+                        result.success(opened)
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun openSystemCastSettings(): Boolean {
+        val intents = listOf(
+            Intent(Settings.ACTION_CAST_SETTINGS),
+            Intent("android.settings.WIFI_DISPLAY_SETTINGS"),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (intent in intents) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                return true
+            } catch (_: Exception) {
+                // Try next fallback settings screen.
+            }
+        }
+        return false
+    }
+
+    private fun extractLocalThumbnail(videoPath: String, outputPath: String): Boolean {
+        if (videoPath.isEmpty() || outputPath.isEmpty()) return false
+        var bitmap: Bitmap? = null
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !videoPath.startsWith("content://")) {
+                val file = File(videoPath)
+                if (file.exists()) {
+                    try {
+                        bitmap = ThumbnailUtils.createVideoThumbnail(file, Size(400, 560), null)
+                    } catch (_: Exception) {
+                        bitmap = null
+                    }
+                }
+            }
+
+            if (bitmap == null) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    if (videoPath.startsWith("content://")) {
+                        retriever.setDataSource(this, Uri.parse(videoPath))
+                    } else {
+                        retriever.setDataSource(videoPath)
+                    }
+                    bitmap = retriever.getFrameAtTime(
+                        1_000_000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    ) ?: retriever.getFrameAtTime(0L)
+                } finally {
+                    retriever.release()
+                }
+            }
+
+            val rawBitmap = bitmap ?: return false
+            val maxDim = 480
+            val scaled = if (rawBitmap.width > maxDim || rawBitmap.height > maxDim) {
+                val ratio = minOf(
+                    maxDim.toFloat() / rawBitmap.width,
+                    maxDim.toFloat() / rawBitmap.height
+                )
+                val targetW = maxOf(1, (rawBitmap.width * ratio).toInt())
+                val targetH = maxOf(1, (rawBitmap.height * ratio).toInt())
+                Bitmap.createScaledBitmap(rawBitmap, targetW, targetH, true)
+            } else {
+                rawBitmap
+            }
+
+            val outFile = File(outputPath)
+            outFile.parentFile?.mkdirs()
+            FileOutputStream(outFile).use { fos ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 82, fos)
+            }
+            if (scaled !== rawBitmap) scaled.recycle()
+            rawBitmap.recycle()
+            return outFile.exists() && outFile.length() > 0
+        } catch (_: Exception) {
+            return false
+        }
     }
 
     private fun hasVideoPermission(): Boolean {
@@ -168,7 +265,6 @@ class MainActivity : FlutterFragmentActivity() {
                 val filePath = if (dataIdx >= 0) cursor.getString(dataIdx) ?: "" else ""
                 val relDir = if (relIdx >= 0) cursor.getString(relIdx) ?: "" else ""
 
-                // Skip hidden directories and `.swipe_trash`.
                 if (filePath.contains("/.swipe_trash/") ||
                     relDir.contains(".swipe_trash") ||
                     displayName.startsWith(".")
@@ -216,7 +312,6 @@ class MainActivity : FlutterFragmentActivity() {
     private fun normalizeFolderFilter(raw: String?, externalRoot: String): String? {
         var trimmed = raw?.trim()?.trimEnd('/') ?: return null
         if (trimmed.isEmpty() || trimmed == "mediastore://all") return null
-        // Handle Android SAF tree URIs (e.g. content://.../tree/primary%3ADCIM)
         if (trimmed.startsWith("content://") && trimmed.contains("/tree/")) {
             val decoded = Uri.decode(trimmed)
             val docId = decoded.substringAfter("/tree/")

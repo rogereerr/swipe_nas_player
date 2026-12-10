@@ -33,6 +33,10 @@ class SwipeNasPlayerApp extends ConsumerWidget {
         curtainEnabled: prefs.privacyCurtainEnabled,
         appLockEnabled: prefs.appLockEnabled,
         onBackgrounded: () {
+          if (ref.read(audioOnlyModeProvider)) {
+            // Keep audio playing while "听视频" mode is active.
+            return;
+          }
           final pauseHook = ref.read(activePauseHookProvider);
           pauseHook?.call();
         },
@@ -78,34 +82,38 @@ class _AdaptiveShell extends ConsumerWidget {
     final selectedIndex = ref.watch(navigationTabProvider);
     final onSelect = ref.read(navigationTabProvider.notifier).selectTab;
     final useRail = ResponsiveLayout.isTabletOrLarger(context);
+    final isImmersiveFeed =
+        selectedIndex == 0 && ref.watch(immersiveFeedProvider);
 
     if (useRail) {
       return Scaffold(
         body: Row(
           children: [
-            NavigationRail(
-              selectedIndex: selectedIndex,
-              onDestinationSelected: onSelect,
-              labelType: NavigationRailLabelType.all,
-              destinations: const [
-                NavigationRailDestination(
-                  icon: Icon(Icons.play_circle_outline),
-                  selectedIcon: Icon(Icons.play_circle),
-                  label: Text('Feed'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.folder_outlined),
-                  selectedIcon: Icon(Icons.folder),
-                  label: Text('Library'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.settings_outlined),
-                  selectedIcon: Icon(Icons.settings),
-                  label: Text('Settings'),
-                ),
-              ],
-            ),
-            const VerticalDivider(width: 1),
+            if (!isImmersiveFeed) ...[
+              NavigationRail(
+                selectedIndex: selectedIndex,
+                onDestinationSelected: onSelect,
+                labelType: NavigationRailLabelType.all,
+                destinations: const [
+                  NavigationRailDestination(
+                    icon: Icon(Icons.play_circle_outline),
+                    selectedIcon: Icon(Icons.play_circle),
+                    label: Text('Feed'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.folder_outlined),
+                    selectedIcon: Icon(Icons.folder),
+                    label: Text('Library'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.settings_outlined),
+                    selectedIcon: Icon(Icons.settings),
+                    label: Text('Settings'),
+                  ),
+                ],
+              ),
+              const VerticalDivider(width: 1),
+            ],
             Expanded(child: _pages[selectedIndex]),
           ],
         ),
@@ -114,11 +122,13 @@ class _AdaptiveShell extends ConsumerWidget {
 
     return Scaffold(
       body: _pages[selectedIndex],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedIndex,
-        onDestinationSelected: onSelect,
-        destinations: _destinations,
-      ),
+      bottomNavigationBar: isImmersiveFeed
+          ? null
+          : NavigationBar(
+              selectedIndex: selectedIndex,
+              onDestinationSelected: onSelect,
+              destinations: _destinations,
+            ),
     );
   }
 }

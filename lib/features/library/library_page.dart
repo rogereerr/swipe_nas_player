@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,14 +8,15 @@ import '../../core/layout/responsive_layout.dart';
 import '../../core/models/media_item.dart';
 import '../../core/models/source_config.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/thumbnails/local_thumbnail_image.dart';
 import '../feed/feed_controller.dart';
 import 'widgets/add_source_dialog.dart';
 import 'widgets/cold_cleanup_sheet.dart';
 
 enum _LibraryFilter { all, favorites, trashed }
 
-/// Responsive waterfall media library with source management, AI tag search,
-/// play-count badges, and the Cold Data Disk Cleanup Assistant.
+/// Responsive waterfall media library with a compact collapsible header,
+/// lazy hardware/keyframe thumbnails, source management, and Cold Data Cleanup.
 class LibraryPage extends ConsumerStatefulWidget {
   const LibraryPage({super.key});
 
@@ -28,7 +31,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   _LibraryFilter _filter = _LibraryFilter.all;
   LibrarySort _sort = LibrarySort.coldLargeFirst;
   String _searchQuery = '';
+  bool _searchExpanded = false;
   bool _loading = false;
+  final TextEditingController _searchCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -36,12 +41,17 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadData());
   }
 
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadData() async {
     setState(() => _loading = true);
     final repo = ref.read(mediaStatsRepositoryProvider);
     var sources = await repo.getSources();
 
-    // Auto-seed demo source on Web preview when empty so Chrome preview works immediately.
     if (kIsWeb && sources.isEmpty) {
       final demoConfig = SourceConfig(
         id: 'web_demo_source',
@@ -188,6 +198,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     await _loadData();
   }
 
+  Future<Uri?> _resolveThumbUri(MediaItem item) async {
+    final cfg = _sources.where((s) => s.id == item.sourceId).firstOrNull;
+    if (cfg == null) return Uri.tryParse(item.uri);
+    final src = await ref.read(mediaSourceRegistryProvider).getOrCreate(cfg);
+    return src.resolvePlayableUri(item);
+  }
+
   void _openInFeed(int index) {
     if (_filter == _LibraryFilter.trashed) return;
     ref.read(feedControllerProvider.notifier).setQueue(_items, initialIndex: index);
@@ -201,6 +218,25 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
+  String _sortLabel(LibrarySort sort) {
+    switch (sort) {
+      case LibrarySort.coldLargeFirst:
+        return '冷门大文件';
+      case LibrarySort.sizeDesc:
+        return '体积最大';
+      case LibrarySort.playCountAsc:
+        return '浏览最少';
+      case LibrarySort.playCountDesc:
+        return '浏览最多';
+      case LibrarySort.newestAdded:
+        return '最近更新';
+      case LibrarySort.nameAsc:
+        return '名称 A-Z';
+      case LibrarySort.lastPlayedDesc:
+        return '最近观看';
+    }
+  }
+
   int _columnsForWidth(double width) {
     if (width >= ResponsiveLayout.desktopBreakpoint) return 5;
     if (width >= 800) return 4;
@@ -211,234 +247,387 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('媒体库与 NAS 数据源'),
-        actions: [
-          IconButton(
-            tooltip: '扫描本机全部视频',
-            onPressed: () async {
-              final count = await ref
-                  .read(feedControllerProvider.notifier)
-                  .scanDefaultLocalMedia(force: true);
-              await ref
-                  .read(feedControllerProvider.notifier)
-                  .reloadFromRepository();
-              await _loadData();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('本机媒体库扫描完成：发现 $count 个视频')),
-                );
-              }
-            },
-            icon: const Icon(Icons.perm_media_outlined),
-          ),
-          IconButton(
-            tooltip: '硬盘瘦身助手',
-            onPressed: _openColdCleanupAssistant,
-            icon: const Icon(Icons.cleaning_services_outlined),
-          ),
-          IconButton(
-            tooltip: '添加数据源',
-            onPressed: _addSource,
-            icon: const Icon(Icons.add_circle_outline),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Source chip selector
-          if (_sources.isNotEmpty)
-            SizedBox(
-              height: 48,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: const Text('全部源'),
-                      selected: _selectedSourceId == null,
-                      onSelected: (_) {
-                        _selectedSourceId = null;
-                        _loadData();
-                      },
-                    ),
-                  ),
-                  for (final s in _sources)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: InputChip(
-                        avatar: Icon(
-                          s.type == MediaSourceType.smb
-                              ? Icons.dns_outlined
-                              : Icons.folder_outlined,
-                          size: 16,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final cols = _columnsForWidth(constraints.maxWidth);
+          return CustomScrollView(
+            slivers: [
+              SliverAppBar(
+                floating: true,
+                snap: true,
+                pinned: false,
+                titleSpacing: 16,
+                title: _searchExpanded
+                    ? TextField(
+                        controller: _searchCtrl,
+                        autofocus: true,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: '搜索片名或 AI 标签...',
+                          border: InputBorder.none,
+                          suffixIcon: IconButton(
+                            icon: const Icon(Icons.close, size: 20),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              _searchQuery = '';
+                              _searchExpanded = false;
+                              _loadData();
+                            },
+                          ),
                         ),
-                        label: Text(s.name),
-                        selected: _selectedSourceId == s.id,
-                        onSelected: (_) {
-                          _selectedSourceId = s.id;
+                        onChanged: (v) {
+                          _searchQuery = v;
                           _loadData();
                         },
-                        onDeleted: () => _scanSource(s),
-                        deleteIcon: const Icon(Icons.refresh, size: 16),
-                        deleteButtonTooltipMessage: '重新扫描',
-                      ),
+                      )
+                    : const Text('媒体库'),
+                actions: [
+                  if (!_searchExpanded)
+                    IconButton(
+                      tooltip: '搜索',
+                      onPressed: () => setState(() => _searchExpanded = true),
+                      icon: const Icon(Icons.search),
                     ),
-                ],
-              ),
-            ),
-          // Search & filter bar
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                SizedBox(
-                  width: 240,
-                  child: TextField(
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      prefixIcon: Icon(Icons.search, size: 20),
-                      hintText: '搜索片名或 AI 标签...',
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: (v) {
-                      _searchQuery = v;
-                      _loadData();
+                  IconButton(
+                    tooltip: '扫描本机全部视频',
+                    onPressed: () async {
+                      final count = await ref
+                          .read(feedControllerProvider.notifier)
+                          .scanDefaultLocalMedia(force: true);
+                      await ref
+                          .read(feedControllerProvider.notifier)
+                          .reloadFromRepository();
+                      await _loadData();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('本机媒体库扫描完成：发现 $count 个视频')),
+                        );
+                      }
                     },
+                    icon: const Icon(Icons.perm_media_outlined),
                   ),
-                ),
-                SegmentedButton<_LibraryFilter>(
-                  segments: const [
-                    ButtonSegment(value: _LibraryFilter.all, label: Text('全部')),
-                    ButtonSegment(
-                      value: _LibraryFilter.favorites,
-                      label: Text('收藏'),
-                    ),
-                    ButtonSegment(
-                      value: _LibraryFilter.trashed,
-                      label: Text('待清理箱'),
-                    ),
-                  ],
-                  selected: {_filter},
-                  onSelectionChanged: (sel) {
-                    _filter = sel.first;
-                    _loadData();
-                  },
-                ),
-                DropdownButton<LibrarySort>(
-                  value: _sort,
-                  items: const [
-                    DropdownMenuItem(
-                      value: LibrarySort.coldLargeFirst,
-                      child: Text('冷门大文件优先'),
-                    ),
-                    DropdownMenuItem(
-                      value: LibrarySort.sizeDesc,
-                      child: Text('体积从大到小'),
-                    ),
-                    DropdownMenuItem(
-                      value: LibrarySort.playCountAsc,
-                      child: Text('播放次数从少到多'),
-                    ),
-                    DropdownMenuItem(
-                      value: LibrarySort.playCountDesc,
-                      child: Text('最常看优先'),
-                    ),
-                    DropdownMenuItem(
-                      value: LibrarySort.newestAdded,
-                      child: Text('最近更新'),
-                    ),
-                    DropdownMenuItem(
-                      value: LibrarySort.nameAsc,
-                      child: Text('按名称 A-Z'),
-                    ),
-                  ],
-                  onChanged: (val) {
-                    if (val == null) return;
-                    _sort = val;
-                    _loadData();
-                  },
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _items.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
+                  IconButton(
+                    tooltip: '硬盘瘦身助手',
+                    onPressed: _openColdCleanupAssistant,
+                    icon: const Icon(Icons.cleaning_services_outlined),
+                  ),
+                  IconButton(
+                    tooltip: '添加数据源',
+                    onPressed: _addSource,
+                    icon: const Icon(Icons.add_circle_outline),
+                  ),
+                ],
+                bottom: PreferredSize(
+                  preferredSize: const Size.fromHeight(82),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_sources.isNotEmpty)
+                        SizedBox(
+                          height: 38,
+                          child: ListView(
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: ChoiceChip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: const Text('全部源'),
+                                  selected: _selectedSourceId == null,
+                                  onSelected: (_) {
+                                    _selectedSourceId = null;
+                                    _loadData();
+                                  },
+                                ),
+                              ),
+                              for (final s in _sources)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: InputChip(
+                                    visualDensity: VisualDensity.compact,
+                                    avatar: Icon(
+                                      s.type == MediaSourceType.smb
+                                          ? Icons.dns_outlined
+                                          : Icons.folder_outlined,
+                                      size: 15,
+                                    ),
+                                    label: Text(s.name),
+                                    selected: _selectedSourceId == s.id,
+                                    onSelected: (_) {
+                                      _selectedSourceId = s.id;
+                                      _loadData();
+                                    },
+                                    onDeleted: () => _scanSource(s),
+                                    deleteIcon: const Icon(Icons.refresh, size: 15),
+                                    deleteButtonTooltipMessage: '重新扫描',
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 8, 6),
+                        child: Row(
                           children: [
-                            const Icon(Icons.video_library_outlined, size: 52),
-                            const SizedBox(height: 12),
-                            Text(
-                              _filter == _LibraryFilter.trashed
-                                  ? '待清理箱（.swipe_trash）为空'
-                                  : '暂无视频，点击右上角 + 添加本地文件夹或 SMB 共享',
+                            Expanded(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: [
+                                    _FilterPill(
+                                      label: '全部',
+                                      selected: _filter == _LibraryFilter.all,
+                                      onTap: () {
+                                        _filter = _LibraryFilter.all;
+                                        _loadData();
+                                      },
+                                    ),
+                                    const SizedBox(width: 6),
+                                    _FilterPill(
+                                      label: '收藏',
+                                      selected:
+                                          _filter == _LibraryFilter.favorites,
+                                      onTap: () {
+                                        _filter = _LibraryFilter.favorites;
+                                        _loadData();
+                                      },
+                                    ),
+                                    const SizedBox(width: 6),
+                                    _FilterPill(
+                                      label: '待清理箱',
+                                      selected: _filter == _LibraryFilter.trashed,
+                                      onTap: () {
+                                        _filter = _LibraryFilter.trashed;
+                                        _loadData();
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            PopupMenuButton<LibrarySort>(
+                              tooltip: '排序方式',
+                              initialValue: _sort,
+                              onSelected: (val) {
+                                _sort = val;
+                                _loadData();
+                              },
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(
+                                  value: LibrarySort.coldLargeFirst,
+                                  child: Text('冷门大文件优先'),
+                                ),
+                                PopupMenuItem(
+                                  value: LibrarySort.sizeDesc,
+                                  child: Text('体积从大到小'),
+                                ),
+                                PopupMenuItem(
+                                  value: LibrarySort.playCountAsc,
+                                  child: Text('播放次数从少到多'),
+                                ),
+                                PopupMenuItem(
+                                  value: LibrarySort.playCountDesc,
+                                  child: Text('最常看优先'),
+                                ),
+                                PopupMenuItem(
+                                  value: LibrarySort.newestAdded,
+                                  child: Text('最近更新'),
+                                ),
+                                PopupMenuItem(
+                                  value: LibrarySort.nameAsc,
+                                  child: Text('按名称 A-Z'),
+                                ),
+                              ],
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.sort, size: 17),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      _sortLabel(_sort),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelMedium,
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ],
                         ),
-                      )
-                    : LayoutBuilder(
-                        builder: (context, constraints) {
-                          final cols = _columnsForWidth(constraints.maxWidth);
-                          return GridView.builder(
-                            padding: const EdgeInsets.all(12),
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: cols,
-                              crossAxisSpacing: 10,
-                              mainAxisSpacing: 10,
-                              childAspectRatio: 0.72,
-                            ),
-                            itemCount: _items.length,
-                            itemBuilder: (context, index) {
-                              final item = _items[index];
-                              return _MediaCard(
-                                item: item,
-                                formattedSize: _formatSize(item.sizeBytes),
-                                onTap: () => _openInFeed(index),
-                                onRestore: item.isTrashed
-                                    ? () => _restoreTrashedItem(item)
-                                    : null,
-                              );
-                            },
-                          );
-                        },
                       ),
-          ),
-        ],
+                    ],
+                  ),
+                ),
+              ),
+              if (_loading)
+                const SliverFillRemaining(
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_items.isEmpty)
+                SliverFillRemaining(
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.video_library_outlined, size: 52),
+                        const SizedBox(height: 12),
+                        Text(
+                          _filter == _LibraryFilter.trashed
+                              ? '待清理箱（.swipe_trash）为空'
+                              : '暂无视频，点击右上角 + 添加本地文件夹或 SMB 共享',
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                  sliver: SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: cols,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                      childAspectRatio: 0.72,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        final item = _items[index];
+                        return _MediaCard(
+                          key: ValueKey(item.id),
+                          item: item,
+                          formattedSize: _formatSize(item.sizeBytes),
+                          resolveUri: () => _resolveThumbUri(item),
+                          onTap: () => _openInFeed(index),
+                          onRestore: item.isTrashed
+                              ? () => _restoreTrashedItem(item)
+                              : null,
+                        );
+                      },
+                      childCount: _items.length,
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
-class _MediaCard extends StatelessWidget {
+class _FilterPill extends StatelessWidget {
+  const _FilterPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected
+              ? scheme.secondaryContainer
+              : scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MediaCard extends ConsumerStatefulWidget {
   const _MediaCard({
+    super.key,
     required this.item,
     required this.formattedSize,
+    required this.resolveUri,
     required this.onTap,
     this.onRestore,
   });
 
   final MediaItem item;
   final String formattedSize;
+  final Future<Uri?> Function() resolveUri;
   final VoidCallback onTap;
   final VoidCallback? onRestore;
 
   @override
+  ConsumerState<_MediaCard> createState() => _MediaCardState();
+}
+
+class _MediaCardState extends ConsumerState<_MediaCard> {
+  String? _thumbPath;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadThumbnail();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MediaCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.id != widget.item.id) {
+      _thumbPath = null;
+      _loadThumbnail();
+    }
+  }
+
+  @override
+  void dispose() {
+    ref.read(thumbnailServiceProvider).cancelPending(widget.item.id);
+    super.dispose();
+  }
+
+  Future<void> _loadThumbnail() async {
+    final service = ref.read(thumbnailServiceProvider);
+    final cached = await service.getCachedPath(widget.item.id);
+    if (cached != null) {
+      if (mounted) setState(() => _thumbPath = cached);
+      return;
+    }
+    final generated = await service.requestThumbnail(
+      widget.item,
+      (_) => widget.resolveUri(),
+    );
+    if (generated != null && mounted) {
+      setState(() => _thumbPath = generated);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final isCold = item.playCount == 0;
+    final isCold = widget.item.playCount == 0;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -455,14 +644,18 @@ class _MediaCard extends StatelessWidget {
                   ),
                 ),
                 child: Stack(
+                  fit: StackFit.expand,
                   children: [
-                    const Center(
-                      child: Icon(
-                        Icons.play_circle_outline,
-                        size: 40,
-                        color: Colors.white54,
+                    if (_thumbPath != null)
+                      buildLocalThumbnailImage(_thumbPath!, fit: BoxFit.cover)
+                    else
+                      const Center(
+                        child: Icon(
+                          Icons.play_circle_outline,
+                          size: 40,
+                          color: Colors.white54,
+                        ),
                       ),
-                    ),
                     Positioned(
                       top: 6,
                       left: 6,
@@ -478,7 +671,7 @@ class _MediaCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          '👁 ${item.playCount} 次',
+                          '👁 ${widget.item.playCount} 次',
                           style: const TextStyle(
                             fontSize: 11,
                             color: Colors.white,
@@ -487,7 +680,7 @@ class _MediaCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (item.isFavorite)
+                    if (widget.item.isFavorite)
                       const Positioned(
                         top: 6,
                         right: 6,
@@ -510,7 +703,7 @@ class _MediaCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          formattedSize,
+                          widget.formattedSize,
                           style: const TextStyle(
                             fontSize: 10,
                             color: Colors.white,
@@ -528,7 +721,7 @@ class _MediaCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    item.title,
+                    widget.item.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -536,10 +729,10 @@ class _MediaCard extends StatelessWidget {
                       fontWeight: FontWeight.w500,
                     ),
                   ),
-                  if (onRestore != null) ...[
+                  if (widget.onRestore != null) ...[
                     const SizedBox(height: 4),
                     TextButton.icon(
-                      onPressed: onRestore,
+                      onPressed: widget.onRestore,
                       icon: const Icon(Icons.restore, size: 16),
                       label: const Text('恢复'),
                       style: TextButton.styleFrom(

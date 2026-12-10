@@ -89,7 +89,12 @@ class NavigationTabNotifier extends Notifier<int> {
   @override
   int build() => 0;
 
-  void selectTab(int index) => state = index;
+  void selectTab(int index) {
+    state = index;
+    if (index != 0) {
+      ref.read(immersiveFeedProvider.notifier).setImmersive(false);
+    }
+  }
 }
 
 final mediaStatsRepositoryProvider = Provider<MediaStatsRepository>((ref) {
@@ -138,6 +143,32 @@ class ActivePauseHookNotifier extends Notifier<Future<void> Function()?> {
 final activePauseHookProvider =
     NotifierProvider<ActivePauseHookNotifier, Future<void> Function()?>(
   ActivePauseHookNotifier.new,
+);
+
+/// Controls whether the feed is currently in immersive fullscreen (clear-screen
+/// or landscape playback), hiding the app's bottom NavigationBar / rail.
+class ImmersiveFeedNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setImmersive(bool value) => state = value;
+}
+
+final immersiveFeedProvider = NotifierProvider<ImmersiveFeedNotifier, bool>(
+  ImmersiveFeedNotifier.new,
+);
+
+/// Controls whether "听视频" (audio-only power-saving & background listening)
+/// is active. When enabled, backgrounding the app keeps audio playing.
+class AudioOnlyModeNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setAudioOnly(bool value) => state = value;
+}
+
+final audioOnlyModeProvider = NotifierProvider<AudioOnlyModeNotifier, bool>(
+  AudioOnlyModeNotifier.new,
 );
 
 final appPreferencesProvider =

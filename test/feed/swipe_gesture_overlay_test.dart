@@ -6,12 +6,12 @@ import 'package:swipe_nas_player/features/feed/widgets/swipe_gesture_overlay.dar
 
 void main() {
   testWidgets(
-    'supports tap pause, double-tap favorite, horizontal seek, and right-edge variable speed',
+    'supports tap pause, double-tap favorite, horizontal seek, and long-press menu',
     (WidgetTester tester) async {
       var tapCount = 0;
       var favCount = 0;
+      var menuOpenCount = 0;
       Duration? lastSeek;
-      final speeds = <double>[];
 
       await tester.pumpWidget(
         MaterialApp(
@@ -26,7 +26,7 @@ void main() {
                 onTogglePlayPause: () => tapCount++,
                 onDoubleTapFavorite: () => favCount++,
                 onSeek: (d) => lastSeek = d,
-                onSpeedChanged: speeds.add,
+                onLongPressMenu: () => menuOpenCount++,
                 child: const ColoredBox(color: Colors.black),
               ),
             ),
@@ -56,21 +56,10 @@ void main() {
       expect(lastSeek, isNotNull);
       expect(lastSeek!.inSeconds, greaterThan(30));
 
-      // 4. Right 1/3 long-press + vertical drag up -> > 2.0x speed, release -> 1.0x
-      final rightPoint = const Offset(320, 320);
-      final gesture = await tester.startGesture(rightPoint);
-      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
-      expect(speeds, contains(2.0));
-      expect(find.byKey(const Key('speed_hud')), findsOneWidget);
-
-      await gesture.moveBy(const Offset(0, -90));
+      // 4. Long press anywhere -> open playback options sheet callback
+      await tester.longPress(detector);
       await tester.pump();
-      expect(speeds.last, greaterThan(2.0));
-      expect(speeds.last, lessThanOrEqualTo(5.0));
-
-      await gesture.up();
-      await tester.pump();
-      expect(speeds.last, 1.0);
+      expect(menuOpenCount, 1);
     },
   );
 }

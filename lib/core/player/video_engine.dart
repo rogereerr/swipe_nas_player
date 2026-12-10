@@ -23,11 +23,14 @@ abstract interface class VideoPlayerHandle {
 
   Duration get currentPosition;
   Duration get currentDuration;
+  int get videoWidth;
+  int get videoHeight;
   bool get isPlaying;
   bool get isDisposed;
 
   Stream<Duration> get positionStream;
   Stream<Duration> get durationStream;
+  Stream<({int width, int height})> get videoSizeStream;
   Stream<bool> get playingStream;
   Stream<bool> get bufferingStream;
   Stream<bool> get completedStream;

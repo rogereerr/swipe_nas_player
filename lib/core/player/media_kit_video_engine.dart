@@ -35,6 +35,12 @@ class _MediaKitPlayerHandle implements VideoPlayerHandle {
   Duration get currentDuration => _player.state.duration;
 
   @override
+  int get videoWidth => _player.state.width ?? 0;
+
+  @override
+  int get videoHeight => _player.state.height ?? 0;
+
+  @override
   bool get isPlaying => _player.state.playing;
 
   @override
@@ -42,6 +48,14 @@ class _MediaKitPlayerHandle implements VideoPlayerHandle {
 
   @override
   Stream<Duration> get durationStream => _player.stream.duration;
+
+  @override
+  Stream<({int width, int height})> get videoSizeStream =>
+      _player.stream.videoParams.map((p) {
+        final w = p.dw ?? p.w ?? _player.state.width ?? 0;
+        final h = p.dh ?? p.h ?? _player.state.height ?? 0;
+        return (width: w, height: h);
+      });
 
   @override
   Stream<bool> get playingStream => _player.stream.playing;

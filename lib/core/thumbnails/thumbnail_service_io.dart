@@ -9,17 +9,23 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/media_item.dart';
 import '../player/video_engine.dart';
+import '../sources/native/local_media_bridge.dart';
 
 /// Callback resolving a playable URI for thumbnail extraction.
 typedef ThumbnailUriResolver = Future<Uri?> Function(MediaItem item);
 
-/// Single-worker LIFO lazy thumbnail extraction service with `.nomedia`
+/// Hybrid single-worker LIFO lazy thumbnail extraction service with `.nomedia`
 /// gallery isolation and a 500 MB LRU disk cache cap.
+///
+/// - Local Android videos fast-path through native hardware `ThumbnailUtils` /
+///   `MediaMetadataRetriever` (~10–30 ms per frame).
+/// - SMB/NAS or unsupported formats fall back to a single `media_kit` keyframe
+///   capture worker with inter-job throttling so Wi-Fi streaming stays smooth.
 class ThumbnailService {
   ThumbnailService({
     required this.engine,
     this.maxCacheBytes = 500 * 1024 * 1024,
-    this.interJobDelay = const Duration(milliseconds: 300),
+    this.interJobDelay = const Duration(milliseconds: 250),
   });
 
   final VideoEngine engine;
@@ -56,7 +62,7 @@ class ThumbnailService {
   Future<String?> getCachedPath(String itemId) async {
     final dir = await _ensureCacheDir();
     final file = File(p.join(dir.path, '${_cacheKey(itemId)}.jpg'));
-    if (await file.exists()) {
+    if (await file.exists() && (await file.length()) > 0) {
       return file.path;
     }
     return null;
@@ -122,7 +128,10 @@ class ThumbnailService {
           }
         }
         if (_queue.isNotEmpty && !_disposed) {
-          await Future<void>.delayed(interJobDelay);
+          final delay = job.item.sourceType == MediaSourceType.local
+              ? const Duration(milliseconds: 30)
+              : interJobDelay;
+          await Future<void>.delayed(delay);
         }
       }
     } finally {
@@ -131,6 +140,19 @@ class ThumbnailService {
   }
 
   Future<String?> _extractSingle(_ThumbJob job, Directory dir) async {
+    final outPath = p.join(dir.path, '${_cacheKey(job.item.id)}.jpg');
+
+    // Fast hardware path for local Android videos.
+    if (Platform.isAndroid &&
+        job.item.sourceType == MediaSourceType.local &&
+        !job.item.uri.startsWith('mock://')) {
+      final ok = await LocalMediaBridge.extractLocalThumbnail(
+        videoPath: job.item.uri,
+        outputPath: outPath,
+      );
+      if (ok) return outPath;
+    }
+
     final uri = await job.uriResolver(job.item);
     if (uri == null || _disposed) return null;
 
@@ -139,7 +161,7 @@ class ThumbnailService {
     await player.setVolume(0);
     await player.open(uri, play: true);
 
-    await Future<void>.delayed(const Duration(milliseconds: 400));
+    await Future<void>.delayed(const Duration(milliseconds: 450));
     final duration = player.currentDuration;
     if (duration > Duration.zero) {
       final targetMs = (duration.inMilliseconds * 0.1).round().clamp(500, 3000);
@@ -149,9 +171,10 @@ class ThumbnailService {
     await player.pause();
 
     final bytes = await player.screenshot();
+    await player.stop();
     if (bytes == null || bytes.isEmpty) return null;
 
-    final outFile = File(p.join(dir.path, '${_cacheKey(job.item.id)}.jpg'));
+    final outFile = File(outPath);
     await outFile.writeAsBytes(bytes, flush: true);
     return outFile.path;
   }
