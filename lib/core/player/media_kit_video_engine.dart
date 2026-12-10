@@ -71,6 +71,12 @@ class _MediaKitPlayerHandle implements VideoPlayerHandle {
   }
 
   @override
+  Future<void> stop() async {
+    if (_disposed) return;
+    await _player.stop();
+  }
+
+  @override
   Future<void> seek(Duration position) async {
     if (_disposed) return;
     await _player.seek(position);
@@ -97,6 +103,7 @@ class _MediaKitPlayerHandle implements VideoPlayerHandle {
   @override
   Widget buildVideoWidget({BoxFit fit = BoxFit.contain}) {
     return Video(
+      key: ValueKey(_controller),
       controller: _controller,
       controls: NoVideoControls,
       fit: fit,
@@ -107,6 +114,11 @@ class _MediaKitPlayerHandle implements VideoPlayerHandle {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    try {
+      await _player.stop();
+      // Give libmpv's wakeup thread a brief grace window before NativeCallable closes.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    } catch (_) {}
     await _player.dispose();
   }
 }

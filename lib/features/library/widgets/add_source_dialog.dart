@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/models/media_item.dart';
 import '../../../core/models/source_config.dart';
+import '../../../core/sources/media_source.dart';
 
 /// Result returned when the user submits [AddSourceDialog].
 class AddSourceResult {
@@ -59,8 +60,7 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
       dialogTitle: '选择本地视频文件夹',
     );
     if (picked != null) {
-      final resolved =
-          picked.scheme == 'file' ? picked.toFilePath() : picked.toString();
+      final resolved = _normalizePickedDirectoryUri(picked);
       _pathCtrl.text = resolved;
       if (_nameCtrl.text.isEmpty) {
         final parts =
@@ -69,6 +69,30 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
       }
       setState(() {});
     }
+  }
+
+  /// Normalizes Android SAF tree URIs such as
+  /// `content://com.android.externalstorage.documents/tree/primary%3ADCIM`
+  /// into readable `/storage/emulated/0/DCIM` paths.
+  String _normalizePickedDirectoryUri(Uri uri) {
+    if (uri.scheme == 'file') return uri.toFilePath();
+    final raw = Uri.decodeFull(uri.toString());
+    final treeIdx = raw.indexOf('/tree/');
+    if (treeIdx != -1) {
+      final docId = raw.substring(treeIdx + '/tree/'.length);
+      final colonIdx = docId.indexOf(':');
+      if (colonIdx != -1) {
+        final volume = docId.substring(0, colonIdx);
+        final subPath = docId.substring(colonIdx + 1).replaceAll(RegExp(r'^/+|/+$'), '');
+        if (volume.toLowerCase() == 'primary') {
+          return subPath.isEmpty
+              ? '/storage/emulated/0'
+              : '/storage/emulated/0/$subPath';
+        }
+        return subPath.isEmpty ? '/storage/$volume' : '/storage/$volume/$subPath';
+      }
+    }
+    return raw;
   }
 
   void _submit() {
@@ -152,6 +176,53 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
               ),
               const SizedBox(height: 12),
               if (_type == MediaSourceType.local) ...[
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ActionChip(
+                      label: const Text('本机全部视频'),
+                      onPressed: () {
+                        setState(() {
+                          _pathCtrl.text = kDefaultDeviceMediaRoot;
+                          if (_nameCtrl.text.isEmpty) {
+                            _nameCtrl.text = '本机媒体库';
+                          }
+                        });
+                      },
+                    ),
+                    ActionChip(
+                      label: const Text('DCIM'),
+                      onPressed: () {
+                        setState(() {
+                          _pathCtrl.text = '/storage/emulated/0/DCIM';
+                          if (_nameCtrl.text.isEmpty) _nameCtrl.text = 'DCIM';
+                        });
+                      },
+                    ),
+                    ActionChip(
+                      label: const Text('Movies'),
+                      onPressed: () {
+                        setState(() {
+                          _pathCtrl.text = '/storage/emulated/0/Movies';
+                          if (_nameCtrl.text.isEmpty) _nameCtrl.text = 'Movies';
+                        });
+                      },
+                    ),
+                    ActionChip(
+                      label: const Text('Download'),
+                      onPressed: () {
+                        setState(() {
+                          _pathCtrl.text = '/storage/emulated/0/Download';
+                          if (_nameCtrl.text.isEmpty) {
+                            _nameCtrl.text = 'Download';
+                          }
+                        });
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(

@@ -47,6 +47,8 @@ class FakePlayerHandle implements VideoPlayerHandle {
   @override
   Future<void> pause() async => _playing = false;
   @override
+  Future<void> stop() async => _playing = false;
+  @override
   Future<void> seek(Duration position) async => currentPosition = position;
   @override
   Future<void> setRate(double nextRate) async => rate = nextRate;
@@ -109,6 +111,7 @@ void main() {
       await pool.activateIndex(i);
       expect(pool.activeCount, lessThanOrEqualTo(3));
       expect(engine.aliveCount, lessThanOrEqualTo(3));
+      expect(engine.created.length, lessThanOrEqualTo(3));
       expect(pool.handleAt(i)?.isPlaying, isTrue);
 
       if (i + 1 < items.length) {

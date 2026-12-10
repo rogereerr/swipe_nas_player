@@ -22,6 +22,10 @@ const Set<String> kSupportedVideoExtensions = {
 /// Folder name used inside a source root for safe reversible deletion.
 const String kSwipeTrashFolderName = '.swipe_trash';
 
+/// Reserved source ID & root marker for default device-wide local media scan.
+const String kDefaultDeviceMediaSourceId = 'local_device_media_default';
+const String kDefaultDeviceMediaRoot = 'mediastore://all';
+
 /// Deterministic SHA-256 media ID derived from [sourceId] and [relativePath].
 String computeMediaId(String sourceId, String relativePath) {
   final normalized = relativePath.replaceAll('\\', '/');

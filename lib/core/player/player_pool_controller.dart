@@ -9,11 +9,9 @@ typedef PlayableUriResolver = Future<Uri> Function(MediaItem item);
 /// Sliding-window video player pool strictly capping active decoder instances
 /// to at most 3 (`[currentIndex - 1, currentIndex, currentIndex + 1]`).
 ///
-/// Prevents OOM crashes and black frames during rapid vertical swiping by:
-/// 1. Immediately disposing any handle outside `[index - 1, index + 1]`.
-/// 2. Pausing `index - 1` and `index + 1`.
-/// 3. Playing `index` at full volume.
-/// 4. Silently preloading `index + 1` muted and paused at frame 0.
+/// Recycles the 3 [VideoPlayerHandle] instances via `stop()` + `open()` instead
+/// of disposing `libmpv` handles on every swipe, preventing `NativeCallable`
+/// teardown races and avoiding texture re-allocation overhead.
 class PlayerPoolController {
   PlayerPoolController({
     required this.engine,
@@ -24,12 +22,13 @@ class PlayerPoolController {
   final PlayableUriResolver uriResolver;
 
   final Map<int, VideoPlayerHandle> _slots = {};
+  final List<VideoPlayerHandle> _recycled = [];
   final Set<int> _loadingIndices = {};
   List<MediaItem> _items = const [];
   int _activeIndex = -1;
   bool _disposed = false;
 
-  /// Number of currently active (non-disposed) player instances in the pool.
+  /// Number of currently bound feed slots in the sliding window (always <= 3).
   int get activeCount => _slots.length;
 
   /// Currently focused feed index.
@@ -38,9 +37,9 @@ class PlayerPoolController {
   /// Returns the handle for [index] if loaded in the sliding window.
   VideoPlayerHandle? handleAt(int index) => _slots[index];
 
-  /// Replaces the backing playlist and resets all active handles.
+  /// Replaces the backing playlist and resets playback slots.
   Future<void> setPlaylist(List<MediaItem> items, {int initialIndex = 0}) async {
-    await disposeAllHandles();
+    await _recycleAllSlots();
     _items = List<MediaItem>.unmodifiable(items);
     if (_items.isEmpty) {
       _activeIndex = -1;
@@ -50,7 +49,7 @@ class PlayerPoolController {
     await activateIndex(clamped);
   }
 
-  /// Activates [index], evicts handles outside `[index - 1, index + 1]`,
+  /// Activates [index], recycles handles outside `[index - 1, index + 1]`,
   /// pauses neighbors, starts playing [index], and silently preloads `index + 1`.
   Future<void> activateIndex(int index) async {
     if (_disposed || _items.isEmpty) return;
@@ -60,14 +59,16 @@ class PlayerPoolController {
     final keepRangeStart = index - 1;
     final keepRangeEnd = index + 1;
 
-    // 1. Evict and dispose handles outside the 3-slot window.
+    // 1. Recycle handles outside the 3-slot window without tearing down libmpv.
     final evictKeys = _slots.keys
         .where((k) => k < keepRangeStart || k > keepRangeEnd)
         .toList(growable: false);
     for (final key in evictKeys) {
       final handle = _slots.remove(key);
-      if (handle != null) {
-        await handle.dispose();
+      if (handle != null && !handle.isDisposed) {
+        await handle.pause();
+        await handle.stop();
+        _recycled.add(handle);
       }
     }
 
@@ -113,11 +114,18 @@ class PlayerPoolController {
     try {
       final item = _items[index];
       final uri = await uriResolver(item);
-      final handle = await engine.createPlayer();
+      final handle = _recycled.isNotEmpty
+          ? _recycled.removeLast()
+          : await engine.createPlayer();
 
-      // Re-check window after async creation in case user swiped rapidly.
+      // Re-check window after async resolution in case user swiped rapidly.
       if (_disposed || (index - _activeIndex).abs() > 1) {
-        await handle.dispose();
+        if (!_disposed) {
+          await handle.stop();
+          _recycled.add(handle);
+        } else {
+          await handle.dispose();
+        }
         return null;
       }
 
@@ -133,13 +141,32 @@ class PlayerPoolController {
     }
   }
 
-  /// Disposes every player handle in the pool while keeping controller reusable.
-  Future<void> disposeAllHandles() async {
+  Future<void> _recycleAllSlots() async {
     final handles = _slots.values.toList(growable: false);
     _slots.clear();
     _loadingIndices.clear();
     for (final handle in handles) {
-      await handle.dispose();
+      if (!handle.isDisposed) {
+        await handle.pause();
+        await handle.stop();
+        _recycled.add(handle);
+      }
+    }
+  }
+
+  /// Disposes every player handle in the pool while keeping controller reusable.
+  Future<void> disposeAllHandles() async {
+    final all = <VideoPlayerHandle>[
+      ..._slots.values,
+      ..._recycled,
+    ];
+    _slots.clear();
+    _recycled.clear();
+    _loadingIndices.clear();
+    for (final handle in all) {
+      if (!handle.isDisposed) {
+        await handle.dispose();
+      }
     }
   }
 

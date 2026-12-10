@@ -39,7 +39,9 @@ class _FeedPageState extends ConsumerState<FeedPage> {
       ref.read(activePauseHookProvider.notifier).register(_pool.pauseActive);
       final state = ref.read(feedControllerProvider);
       if (state.items.isEmpty) {
-        ref.read(feedControllerProvider.notifier).reloadFromRepository();
+        ref
+            .read(feedControllerProvider.notifier)
+            .reloadFromRepository(autoInitDefault: true);
       } else {
         _syncPoolIfNeeded(state);
       }
@@ -222,11 +224,28 @@ class _FeedPageState extends ConsumerState<FeedPage> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 20),
-                FilledButton.icon(
-                  onPressed: () =>
-                      ref.read(navigationTabProvider.notifier).selectTab(1),
-                  icon: const Icon(Icons.folder_open),
-                  label: const Text('前往媒体库添加数据源'),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: () async {
+                        final notifier =
+                            ref.read(feedControllerProvider.notifier);
+                        await notifier.scanDefaultLocalMedia(force: true);
+                        await notifier.reloadFromRepository();
+                      },
+                      icon: const Icon(Icons.perm_media_outlined),
+                      label: const Text('一键加载本机视频'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          ref.read(navigationTabProvider.notifier).selectTab(1),
+                      icon: const Icon(Icons.folder_open),
+                      label: const Text('前往媒体库添加数据源'),
+                    ),
+                  ],
                 ),
               ],
             ),

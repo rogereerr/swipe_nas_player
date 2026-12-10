@@ -5,12 +5,13 @@ import 'package:path/path.dart' as p;
 import '../../models/media_item.dart';
 import '../../models/source_config.dart';
 import '../media_source.dart';
+import 'local_media_bridge.dart';
 
-/// Local filesystem [MediaSource] scanning a user-selected directory.
+/// Local filesystem [MediaSource] scanning either the whole device's default
+/// media library (`mediastore://all`) or a user-selected directory (e.g. `DCIM`).
 ///
-/// Automatically skips hidden folders and `.swipe_trash`, and creates a
-/// `.nomedia` marker inside `.swipe_trash` so trashed files never pollute
-/// system media galleries.
+/// Combines Android `MediaStore` + runtime `READ_MEDIA_VIDEO` permission with
+/// resilient recursive directory walking, and skips hidden folders & `.swipe_trash`.
 class LocalFolderSource implements MediaSource {
   LocalFolderSource(this.config);
 
@@ -26,47 +27,104 @@ class LocalFolderSource implements MediaSource {
   @override
   MediaSourceType get type => MediaSourceType.local;
 
-  Directory get _rootDir => Directory(config.rootPath);
-  Directory get _trashDir => Directory(p.join(config.rootPath, kSwipeTrashFolderName));
+  bool get _isDeviceDefault => config.rootPath == kDefaultDeviceMediaRoot;
+
+  String get _resolvedRootPath {
+    final raw = config.rootPath.trim();
+    if (raw.startsWith('content://') && raw.contains('/tree/')) {
+      final decoded = Uri.decodeFull(raw);
+      final docId = decoded.substring(decoded.indexOf('/tree/') + 6);
+      final colonIdx = docId.indexOf(':');
+      if (colonIdx != -1) {
+        final volume = docId.substring(0, colonIdx);
+        final sub = docId.substring(colonIdx + 1).replaceAll(RegExp(r'^/+|/+$'), '');
+        if (volume.toLowerCase() == 'primary') {
+          return sub.isEmpty ? '/storage/emulated/0' : '/storage/emulated/0/$sub';
+        }
+        return sub.isEmpty ? '/storage/$volume' : '/storage/$volume/$sub';
+      }
+    }
+    return raw;
+  }
+
+  Directory get _rootDir => Directory(_resolvedRootPath);
+  Directory get _trashDir => _isDeviceDefault
+      ? Directory('/storage/emulated/0/$kSwipeTrashFolderName')
+      : Directory(p.join(_resolvedRootPath, kSwipeTrashFolderName));
 
   @override
   Future<List<MediaItem>> scanMedia() async {
-    if (!await _rootDir.exists()) return const [];
+    await LocalMediaBridge.requestVideoPermission();
+
+    final seenUris = <String>{};
     final results = <MediaItem>[];
-    await _walkDirectory(_rootDir, results);
+
+    // 1. Query Android MediaStore first (handles Scoped Storage & DCIM/Movies/Download).
+    final mediaStoreItems = await LocalMediaBridge.queryMediaStoreVideos(
+      sourceId: id,
+      folderPath: _isDeviceDefault ? null : _resolvedRootPath,
+    );
+    for (final item in mediaStoreItems) {
+      if (seenUris.add(item.uri)) {
+        results.add(item);
+      }
+    }
+
+    // 2. Also walk filesystem directly when scanning an explicit folder path
+    //    (covers desktop platforms, unit tests, and non-indexed files).
+    if (!_isDeviceDefault && await _rootDir.exists()) {
+      await _walkDirectory(_rootDir, results, seenUris);
+    }
+
     return results;
   }
 
-  Future<void> _walkDirectory(Directory dir, List<MediaItem> out) async {
-    await for (final entity in dir.list(followLinks: false)) {
-      final base = p.basename(entity.path);
-      if (base.startsWith('.')) continue;
+  Future<void> _walkDirectory(
+    Directory dir,
+    List<MediaItem> out,
+    Set<String> seenUris,
+  ) async {
+    try {
+      await for (final entity in dir.list(followLinks: false)) {
+        final base = p.basename(entity.path);
+        if (base.startsWith('.')) continue;
 
-      if (entity is Directory) {
-        await _walkDirectory(entity, out);
-      } else if (entity is File) {
-        final ext = p.extension(base).toLowerCase();
-        if (!kSupportedVideoExtensions.contains(ext)) continue;
-        final stat = await entity.stat();
-        final relativePath = p.relative(entity.path, from: config.rootPath);
-        out.add(
-          MediaItem(
-            id: computeMediaId(id, relativePath),
-            sourceId: id,
-            sourceType: MediaSourceType.local,
-            relativePath: relativePath.replaceAll('\\', '/'),
-            title: p.basenameWithoutExtension(base),
-            uri: entity.path,
-            sizeBytes: stat.size,
-            updatedAt: stat.modified,
-          ),
-        );
+        if (entity is Directory) {
+          await _walkDirectory(entity, out, seenUris);
+        } else if (entity is File) {
+          final ext = p.extension(base).toLowerCase();
+          if (!kSupportedVideoExtensions.contains(ext)) continue;
+          if (!seenUris.add(entity.path)) continue;
+          try {
+            final stat = await entity.stat();
+            final relativePath = p.relative(entity.path, from: _resolvedRootPath);
+            out.add(
+              MediaItem(
+                id: computeMediaId(id, relativePath),
+                sourceId: id,
+                sourceType: MediaSourceType.local,
+                relativePath: relativePath.replaceAll('\\', '/'),
+                title: p.basenameWithoutExtension(base),
+                uri: entity.path,
+                sizeBytes: stat.size,
+                updatedAt: stat.modified,
+              ),
+            );
+          } on FileSystemException {
+            // Skip unreadable entry without aborting the directory scan.
+          }
+        }
       }
+    } on FileSystemException {
+      // Skip restricted subdirectory (e.g. Android/data or .tmfs).
     }
   }
 
   @override
   Future<Uri> resolvePlayableUri(MediaItem item) async {
+    if (item.uri.startsWith('content://')) {
+      return Uri.parse(item.uri);
+    }
     return Uri.file(item.uri);
   }
 
@@ -76,20 +134,23 @@ class LocalFolderSource implements MediaSource {
     if (!await sourceFile.exists()) {
       return item.uri;
     }
-    if (!await _trashDir.exists()) {
-      await _trashDir.create(recursive: true);
+    final trashDir = _isDeviceDefault
+        ? Directory(p.join(p.dirname(item.uri), kSwipeTrashFolderName))
+        : _trashDir;
+    if (!await trashDir.exists()) {
+      await trashDir.create(recursive: true);
     }
-    final nomedia = File(p.join(_trashDir.path, '.nomedia'));
+    final nomedia = File(p.join(trashDir.path, '.nomedia'));
     if (!await nomedia.exists()) {
       await nomedia.create();
     }
 
-    var targetPath = p.join(_trashDir.path, p.basename(sourceFile.path));
+    var targetPath = p.join(trashDir.path, p.basename(sourceFile.path));
     if (await File(targetPath).exists()) {
       final stamp = DateTime.now().millisecondsSinceEpoch;
       final stem = p.basenameWithoutExtension(sourceFile.path);
       final ext = p.extension(sourceFile.path);
-      targetPath = p.join(_trashDir.path, '${stem}_$stamp$ext');
+      targetPath = p.join(trashDir.path, '${stem}_$stamp$ext');
     }
 
     final moved = await sourceFile.rename(targetPath);
@@ -99,7 +160,8 @@ class LocalFolderSource implements MediaSource {
   @override
   Future<String> restoreFromTrash(MediaItem item) async {
     final trashedFile = File(item.uri);
-    final originalPath = p.join(config.rootPath, item.relativePath);
+    final baseRoot = _isDeviceDefault ? '/storage/emulated/0' : _resolvedRootPath;
+    final originalPath = p.join(baseRoot, item.relativePath);
     if (!await trashedFile.exists()) {
       return originalPath;
     }

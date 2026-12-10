@@ -1,9 +1,12 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/media_item.dart';
+import '../../core/models/source_config.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/sources/media_source.dart';
 
 /// Playback queue ordering modes supported by the swipe feed.
 enum FeedPlaybackMode {
@@ -56,13 +59,55 @@ class FeedState {
 class FeedController extends Notifier<FeedState> {
   final Random _rng = Random();
   List<MediaItem> _rawItems = const [];
+  bool _hasAttemptedBootstrap = false;
 
   @override
   FeedState build() => const FeedState();
 
+  /// Ensures a default device-wide local media source exists when no sources
+  /// are configured yet, scans it, and reloads the feed.
+  Future<int> scanDefaultLocalMedia({bool force = false}) async {
+    if (kIsWeb) return 0;
+    if (!force && _hasAttemptedBootstrap) return 0;
+    _hasAttemptedBootstrap = true;
+
+    final repo = ref.read(mediaStatsRepositoryProvider);
+    final sources = await repo.getSources();
+    if (!force && sources.isNotEmpty) return 0;
+
+    final existingDefault = sources
+        .where((s) => s.id == kDefaultDeviceMediaSourceId)
+        .firstOrNull;
+    final defaultConfig = existingDefault ??
+        SourceConfig(
+          id: kDefaultDeviceMediaSourceId,
+          name: '本机媒体库 (默认)',
+          type: MediaSourceType.local,
+          rootPath: kDefaultDeviceMediaRoot,
+          createdAt: DateTime.now(),
+        );
+    await repo.upsertSource(defaultConfig);
+    final source = await ref
+        .read(mediaSourceRegistryProvider)
+        .getOrCreate(defaultConfig);
+    final discovered = await source.scanMedia();
+    if (discovered.isNotEmpty) {
+      await repo.upsertDiscoveredItems(discovered);
+    }
+    return discovered.length;
+  }
+
   /// Loads non-trashed media items from [MediaStatsRepository].
-  Future<void> reloadFromRepository({String? focusItemId}) async {
+  Future<void> reloadFromRepository({
+    String? focusItemId,
+    bool autoInitDefault = false,
+  }) async {
     state = state.copyWith(isLoading: true);
+    if (autoInitDefault) {
+      try {
+        await scanDefaultLocalMedia();
+      } catch (_) {}
+    }
     final repo = ref.read(mediaStatsRepositoryProvider);
     final discovered = await repo.queryLibrary(
       sort: LibrarySort.newestAdded,

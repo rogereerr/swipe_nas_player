@@ -56,6 +56,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       final discovered = await source.scanMedia();
       await repo.upsertDiscoveredItems(discovered);
       sources = await repo.getSources();
+    } else if (!kIsWeb && sources.isEmpty) {
+      await ref.read(feedControllerProvider.notifier).scanDefaultLocalMedia();
+      sources = await repo.getSources();
     }
 
     final items = await repo.queryLibrary(
@@ -211,6 +214,24 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       appBar: AppBar(
         title: const Text('媒体库与 NAS 数据源'),
         actions: [
+          IconButton(
+            tooltip: '扫描本机全部视频',
+            onPressed: () async {
+              final count = await ref
+                  .read(feedControllerProvider.notifier)
+                  .scanDefaultLocalMedia(force: true);
+              await ref
+                  .read(feedControllerProvider.notifier)
+                  .reloadFromRepository();
+              await _loadData();
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('本机媒体库扫描完成：发现 $count 个视频')),
+                );
+              }
+            },
+            icon: const Icon(Icons.perm_media_outlined),
+          ),
           IconButton(
             tooltip: '硬盘瘦身助手',
             onPressed: _openColdCleanupAssistant,

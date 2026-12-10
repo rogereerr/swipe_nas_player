@@ -1,15 +1,28 @@
 package dev.openswipe.swipe_nas_player
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.WindowManager
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
     private val privacyChannel = "dev.openswipe.swipe_nas_player/privacy"
+    private val localMediaChannel = "dev.openswipe.swipe_nas_player/local_media"
+    private val videoPermissionRequestCode = 4102
+
+    private var pendingPermissionResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, privacyChannel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -27,5 +40,198 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, localMediaChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "requestVideoPermission" -> handleRequestVideoPermission(result)
+                    "queryMediaStoreVideos" -> {
+                        val folderPath = call.argument<String>("folderPath")
+                        Thread {
+                            try {
+                                val items = queryMediaStoreVideos(folderPath)
+                                runOnUiThread { result.success(items) }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error("mediastore_error", e.message, null)
+                                }
+                            }
+                        }.start()
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun hasVideoPermission(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val fullGranted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.READ_MEDIA_VIDEO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (fullGranted) return true
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val partialGranted = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                ) == PackageManager.PERMISSION_GRANTED
+                if (partialGranted) return true
+            }
+            return false
+        }
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun handleRequestVideoPermission(result: MethodChannel.Result) {
+        if (hasVideoPermission()) {
+            result.success(true)
+            return
+        }
+        if (pendingPermissionResult != null) {
+            result.success(false)
+            return
+        }
+        pendingPermissionResult = result
+        val permissions = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            )
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                Manifest.permission.READ_MEDIA_VIDEO
+            )
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        ActivityCompat.requestPermissions(this, permissions, videoPermissionRequestCode)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == videoPermissionRequestCode) {
+            val pending = pendingPermissionResult
+            pendingPermissionResult = null
+            pending?.success(hasVideoPermission())
+        }
+    }
+
+    private fun queryMediaStoreVideos(rawFolderPath: String?): List<Map<String, Any>> {
+        if (!hasVideoPermission()) return emptyList()
+
+        val externalRoot = Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
+        val normalizedFilter = normalizeFolderFilter(rawFolderPath, externalRoot)
+
+        val projection = mutableListOf(
+            MediaStore.Video.Media._ID,
+            MediaStore.Video.Media.DISPLAY_NAME,
+            MediaStore.Video.Media.DATA,
+            MediaStore.Video.Media.SIZE,
+            MediaStore.Video.Media.DURATION,
+            MediaStore.Video.Media.DATE_MODIFIED
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            projection.add(MediaStore.Video.Media.RELATIVE_PATH)
+        }
+
+        val items = ArrayList<Map<String, Any>>()
+        val sortOrder = "${MediaStore.Video.Media.DATE_MODIFIED} DESC"
+
+        contentResolver.query(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            projection.toTypedArray(),
+            null,
+            null,
+            sortOrder
+        )?.use { cursor ->
+            val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+            val nameIdx = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+            val dataIdx = cursor.getColumnIndex(MediaStore.Video.Media.DATA)
+            val sizeIdx = cursor.getColumnIndex(MediaStore.Video.Media.SIZE)
+            val durIdx = cursor.getColumnIndex(MediaStore.Video.Media.DURATION)
+            val modIdx = cursor.getColumnIndex(MediaStore.Video.Media.DATE_MODIFIED)
+            val relIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
+            } else {
+                -1
+            }
+
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idIdx)
+                val displayName = cursor.getString(nameIdx) ?: "video_$id.mp4"
+                val filePath = if (dataIdx >= 0) cursor.getString(dataIdx) ?: "" else ""
+                val relDir = if (relIdx >= 0) cursor.getString(relIdx) ?: "" else ""
+
+                // Skip hidden directories and `.swipe_trash`.
+                if (filePath.contains("/.swipe_trash/") ||
+                    relDir.contains(".swipe_trash") ||
+                    displayName.startsWith(".")
+                ) {
+                    continue
+                }
+
+                if (normalizedFilter != null) {
+                    val matchesPath = filePath.startsWith("$normalizedFilter/", ignoreCase = true) ||
+                        filePath.equals(normalizedFilter, ignoreCase = true)
+                    if (!matchesPath) continue
+                }
+
+                val sizeBytes = if (sizeIdx >= 0) cursor.getLong(sizeIdx) else 0L
+                val durationMs = if (durIdx >= 0) cursor.getLong(durIdx) else 0L
+                val modifiedSec = if (modIdx >= 0) cursor.getLong(modIdx) else 0L
+                val contentUri = "${MediaStore.Video.Media.EXTERNAL_CONTENT_URI}/$id"
+                val playableUri = if (filePath.isNotEmpty()) filePath else contentUri
+
+                val relativePath = when {
+                    normalizedFilter != null && filePath.length > normalizedFilter.length + 1 ->
+                        filePath.substring(normalizedFilter.length + 1)
+                    filePath.startsWith("$externalRoot/") ->
+                        filePath.substring(externalRoot.length + 1)
+                    relDir.isNotEmpty() -> "$relDir$displayName"
+                    else -> displayName
+                }
+
+                val stem = displayName.substringBeforeLast('.', displayName)
+                items.add(
+                    mapOf(
+                        "title" to stem,
+                        "uri" to playableUri,
+                        "relativePath" to relativePath.replace('\\', '/'),
+                        "sizeBytes" to sizeBytes,
+                        "durationMs" to durationMs,
+                        "updatedAtMs" to (modifiedSec * 1000L)
+                    )
+                )
+            }
+        }
+        return items
+    }
+
+    private fun normalizeFolderFilter(raw: String?, externalRoot: String): String? {
+        var trimmed = raw?.trim()?.trimEnd('/') ?: return null
+        if (trimmed.isEmpty() || trimmed == "mediastore://all") return null
+        // Handle Android SAF tree URIs (e.g. content://.../tree/primary%3ADCIM)
+        if (trimmed.startsWith("content://") && trimmed.contains("/tree/")) {
+            val decoded = Uri.decode(trimmed)
+            val docId = decoded.substringAfter("/tree/")
+            val volume = docId.substringBefore(":")
+            val sub = docId.substringAfter(":", "").trim('/')
+            trimmed = if (volume.equals("primary", ignoreCase = true)) {
+                if (sub.isEmpty()) externalRoot else "$externalRoot/$sub"
+            } else {
+                if (sub.isEmpty()) "/storage/$volume" else "/storage/$volume/$sub"
+            }
+        }
+        if (trimmed == "/sdcard") return externalRoot
+        if (trimmed.startsWith("/sdcard/")) {
+            return "$externalRoot/${trimmed.removePrefix("/sdcard/")}"
+        }
+        return trimmed
     }
 }
