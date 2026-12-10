@@ -63,4 +63,9 @@ class CredentialVault {
   }
 
   Future<String?> readLlmApiKey() => _storage.read(key: _llmApiKeyKey);
+
+  Future<void> saveAppPref(String key, String value) =>
+      _storage.write(key: 'pref_$key', value: value);
+
+  Future<String?> readAppPref(String key) => _storage.read(key: 'pref_$key');
 }

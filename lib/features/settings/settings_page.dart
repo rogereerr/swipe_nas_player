@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ai/local_llm_client.dart';
+import '../../core/l10n/app_localizations.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/theme/app_themes.dart';
 
-/// Playback preferences, privacy/anti-peek lock, thumbnail cache controls,
-/// and Phase 2 BYOK local-LLM configuration page.
+/// Playback preferences, Apple-inspired themes, 50-language picker,
+/// privacy/anti-peek lock, thumbnail cache controls, and local-LLM BYOK settings.
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
@@ -45,12 +47,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (mounted) setState(() => _cacheBytes = bytes);
   }
 
-  Future<void> _clearThumbnails() async {
+  Future<void> _clearThumbnails(AppLocalizations l10n) async {
     await ref.read(thumbnailServiceProvider).clearCache();
     await _refreshCacheSize();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已清空封面缩略图缓存（已保留 .nomedia 隔离）')),
+      SnackBar(content: Text(l10n.cacheClearedSnack)),
     );
   }
 
@@ -67,7 +69,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           maxLength: 6,
           decoration: const InputDecoration(
             labelText: '输入 4～6 位数字 PIN',
-            border: OutlineInputBorder(),
           ),
         ),
         actions: [
@@ -113,171 +114,735 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     });
   }
 
+  Future<void> _openLanguagePicker(
+    AppLocalizations l10n,
+    String currentLocaleCode,
+    ValueChanged<String> onSelect,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) {
+        var query = '';
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final tokens = AppThemeTokens.of(context);
+            final accent = Theme.of(context).colorScheme.primary;
+            final q = query.trim().toLowerCase();
+            final filtered = q.isEmpty
+                ? kTop50Languages
+                : kTop50Languages.where((lang) {
+                    return lang.nativeName.toLowerCase().contains(q) ||
+                        lang.englishName.toLowerCase().contains(q) ||
+                        lang.chineseName.toLowerCase().contains(q) ||
+                        lang.code.toLowerCase().contains(q);
+                  }).toList();
+
+            return SizedBox(
+              height: MediaQuery.sizeOf(context).height * 0.78,
+              child: Column(
+                children: [
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 38,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: tokens.hairlineSeparator,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            l10n.languagePickerTitle,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => Navigator.of(sheetCtx).pop(),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                    child: TextField(
+                      onChanged: (v) => setModalState(() => query = v),
+                      decoration: InputDecoration(
+                        hintText: l10n.searchLanguageHint,
+                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                      itemCount: filtered.length + (q.isEmpty ? 1 : 0),
+                      separatorBuilder: (_, _) => const Divider(indent: 16),
+                      itemBuilder: (context, index) {
+                        if (q.isEmpty && index == 0) {
+                          final selected = currentLocaleCode == 'system';
+                          return ListTile(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            leading: Icon(
+                              Icons.phone_iphone_rounded,
+                              color: selected ? accent : tokens.mutedText,
+                            ),
+                            title: Text(
+                              l10n.followSystem,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 15,
+                              ),
+                            ),
+                            subtitle: Text(
+                              l10n.followSystemSubtitle,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: tokens.mutedText,
+                              ),
+                            ),
+                            trailing: selected
+                                ? Icon(Icons.check_circle_rounded, color: accent)
+                                : null,
+                            onTap: () {
+                              onSelect('system');
+                              Navigator.of(sheetCtx).pop();
+                            },
+                          );
+                        }
+                        final lang = filtered[q.isEmpty ? index - 1 : index];
+                        final selected = currentLocaleCode == lang.code;
+                        return ListTile(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          title: Text(
+                            lang.nativeName,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w500,
+                              fontSize: 15,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${lang.chineseName} · ${lang.englishName}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: tokens.mutedText,
+                            ),
+                          ),
+                          trailing: selected
+                              ? Icon(Icons.check_circle_rounded, color: accent)
+                              : Text(
+                                  lang.code,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: tokens.mutedText,
+                                  ),
+                                ),
+                          onTap: () {
+                            onSelect(lang.code);
+                            Navigator.of(sheetCtx).pop();
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final prefs = ref.watch(appPreferencesProvider);
     final notifier = ref.read(appPreferencesProvider.notifier);
+    final l10n = AppLocalizations.of(context);
+    final tokens = AppThemeTokens.of(context);
+    final accent = Theme.of(context).colorScheme.primary;
     final cacheMb = (_cacheBytes / (1024 * 1024)).toStringAsFixed(1);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('设置与本地 AI')),
+      appBar: AppBar(title: Text(l10n.settingsTitle)),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '播放与硬盘清理策略',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 12),
-                  SegmentedButton<DeleteBehavior>(
-                    segments: const [
-                      ButtonSegment(
-                        value: DeleteBehavior.moveToSwipeTrash,
-                        icon: Icon(Icons.restore_from_trash),
-                        label: Text('移入 .swipe_trash（推荐防误删）'),
+          // 1. Appearance & Language (iOS Inset Grouped Style)
+          _SettingsSectionHeader(l10n.sectionAppearanceLanguage),
+          _GroupedInsetCard(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.palette_outlined, size: 20, color: accent),
+                        const SizedBox(width: 10),
+                        Text(
+                          l10n.themeTitle,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          l10n.themeName(prefs.themePreset),
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: tokens.mutedText,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      height: 106,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: AppThemePreset.values.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 10),
+                        itemBuilder: (context, index) {
+                          final preset = AppThemePreset.values[index];
+                          final selected = prefs.themePreset == preset;
+                          return _ThemePreviewTile(
+                            preset: preset,
+                            label: l10n.themeName(preset),
+                            selected: selected,
+                            onTap: () => notifier.setThemePreset(preset),
+                          );
+                        },
                       ),
-                      ButtonSegment(
-                        value: DeleteBehavior.permanentWithConfirm,
-                        icon: Icon(Icons.delete_forever),
-                        label: Text('二次确认彻底删除'),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(indent: 48),
+              InkWell(
+                borderRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(14),
+                ),
+                onTap: () => _openLanguagePicker(
+                  l10n,
+                  prefs.localeCode,
+                  notifier.setLocaleCode,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.language_rounded, size: 20, color: accent),
+                      const SizedBox(width: 12),
+                      Text(
+                        l10n.languageTitle,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Text(
+                          l10n.currentLanguageDisplayName(prefs.localeCode),
+                          textAlign: TextAlign.end,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: tokens.mutedText,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: tokens.mutedText,
                       ),
                     ],
-                    selected: {prefs.deleteBehavior},
-                    onSelectionChanged: (sel) =>
-                        notifier.setDeleteBehavior(sel.first),
                   ),
-                  const Divider(height: 24),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.image_outlined),
-                    title: const Text('封面缩略图缓存（.nomedia 隔离 / 上限 500 MB）'),
-                    subtitle: Text('当前占用：$cacheMb MB'),
-                    trailing: OutlinedButton(
-                      onPressed: _clearThumbnails,
-                      child: const Text('清空缓存'),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
+
+          // 2. Playback Cleanup & Cache
+          _SettingsSectionHeader(l10n.sectionPlaybackStorage),
+          _GroupedInsetCard(
+            children: [
+              _RadioOptionRow(
+                icon: Icons.restore_from_trash_outlined,
+                title: l10n.deleteMoveToTrashTitle,
+                subtitle: l10n.deleteMoveToTrashSubtitle,
+                selected:
+                    prefs.deleteBehavior == DeleteBehavior.moveToSwipeTrash,
+                onTap: () =>
+                    notifier.setDeleteBehavior(DeleteBehavior.moveToSwipeTrash),
+              ),
+              const Divider(indent: 48),
+              _RadioOptionRow(
+                icon: Icons.delete_forever_outlined,
+                title: l10n.deletePermanentTitle,
+                subtitle: l10n.deletePermanentSubtitle,
+                selected:
+                    prefs.deleteBehavior == DeleteBehavior.permanentWithConfirm,
+                onTap: () => notifier
+                    .setDeleteBehavior(DeleteBehavior.permanentWithConfirm),
+              ),
+              const Divider(indent: 48),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.photo_library_outlined,
+                      size: 20,
+                      color: tokens.mutedText,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.thumbnailCacheTitle,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            l10n.thumbnailCacheSubtitle(cacheMb),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: tokens.mutedText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    FilledButton.tonal(
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        shape: const StadiumBorder(),
+                      ),
+                      onPressed: () => _clearThumbnails(l10n),
+                      child: Text(
+                        l10n.clearCacheButton,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          // 3. Privacy & Security
+          _SettingsSectionHeader(l10n.sectionPrivacy),
+          _GroupedInsetCard(
+            children: [
+              _SwitchOptionRow(
+                icon: Icons.blur_on_rounded,
+                title: l10n.privacyCurtainTitle,
+                subtitle: l10n.privacyCurtainSubtitle,
+                value: prefs.privacyCurtainEnabled,
+                onChanged: notifier.setPrivacyCurtainEnabled,
+              ),
+              const Divider(indent: 48),
+              _SwitchOptionRow(
+                icon: Icons.screen_lock_portrait_rounded,
+                title: l10n.secureScreenTitle,
+                subtitle: l10n.secureScreenSubtitle,
+                value: prefs.secureScreenEnabled,
+                onChanged: notifier.setSecureScreenEnabled,
+              ),
+              const Divider(indent: 48),
+              _SwitchOptionRow(
+                icon: Icons.pin_outlined,
+                title: l10n.appLockTitle,
+                subtitle: l10n.appLockSubtitle,
+                value: prefs.appLockEnabled,
+                onChanged: (enabled) async {
+                  if (enabled) {
+                    await _configurePin();
+                  } else {
+                    await ref.read(credentialVaultProvider).clearPin();
+                    notifier.setAppLockEnabled(false);
+                  }
+                },
+              ),
+              if (prefs.appLockEnabled) ...[
+                const Divider(indent: 48),
+                _SwitchOptionRow(
+                  icon: Icons.fingerprint_rounded,
+                  title: l10n.biometricTitle,
+                  value: prefs.biometricEnabled,
+                  onChanged: notifier.setBiometricEnabled,
+                ),
+              ],
+            ],
+          ),
+
+          // 4. Local LLM Engine
+          _SettingsSectionHeader(l10n.sectionAiEngine),
+          _GroupedInsetCard(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.aiSubtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: tokens.mutedText,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _baseUrlCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Base URL',
+                        hintText: 'http://192.168.1.100:11434/v1',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _modelCtrl,
+                      decoration: const InputDecoration(
+                        labelText: '模型名称',
+                        hintText: 'qwen2.5-vl:7b',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _apiKeyCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'API Key（可选）',
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: _testingLlm ? null : _saveAndTestLlm,
+                        icon: const Icon(Icons.network_check_rounded, size: 18),
+                        label: Text(
+                          _testingLlm
+                              ? l10n.testingConnection
+                              : l10n.saveAndTestConnection,
+                        ),
+                      ),
+                    ),
+                    if (_llmStatus != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        _llmStatus!,
+                        style: TextStyle(fontSize: 13, color: tokens.mutedText),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsSectionHeader extends StatelessWidget {
+  const _SettingsSectionHeader(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppThemeTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 18, 12, 8),
+      child: Text(
+        title,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: tokens.mutedText,
+          letterSpacing: 0.2,
+        ),
+      ),
+    );
+  }
+}
+
+class _GroupedInsetCard extends StatelessWidget {
+  const _GroupedInsetCard({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppThemeTokens.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: tokens.cardBackground,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: children,
+      ),
+    );
+  }
+}
+
+class _ThemePreviewTile extends StatelessWidget {
+  const _ThemePreviewTile({
+    required this.preset,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AppThemePreset preset;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    final tokens = AppThemeTokens.of(context);
+
+    return GestureDetector(
+      onTap: onTap,
+      child: SizedBox(
+        width: 84,
+        child: Column(
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              height: 74,
+              decoration: BoxDecoration(
+                color: preset.backgroundColor,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: selected ? accent : tokens.hairlineSeparator,
+                  width: selected ? 2.0 : 0.7,
+                ),
+              ),
+              padding: const EdgeInsets.all(8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '隐私与防社死保护',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('切后台自动模糊遮罩并暂停播放'),
-                    subtitle: const Text('切出应用瞬间覆盖全屏高斯模糊，防止旁人窥屏'),
-                    value: prefs.privacyCurtainEnabled,
-                    onChanged: notifier.setPrivacyCurtainEnabled,
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('禁止截屏与隐藏多任务预览（FLAG_SECURE）'),
-                    subtitle: const Text('Android 最近任务卡片不显示视频画面'),
-                    value: prefs.secureScreenEnabled,
-                    onChanged: notifier.setSecureScreenEnabled,
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('应用隐私锁（PIN 码）'),
-                    subtitle: const Text('冷启动或切后台返回时需验证解锁'),
-                    value: prefs.appLockEnabled,
-                    onChanged: (enabled) async {
-                      if (enabled) {
-                        await _configurePin();
-                      } else {
-                        await ref.read(credentialVaultProvider).clearPin();
-                        notifier.setAppLockEnabled(false);
-                      }
-                    },
-                  ),
-                  if (prefs.appLockEnabled)
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('允许指纹 / 面容生物识别解锁'),
-                      value: prefs.biometricEnabled,
-                      onChanged: notifier.setBiometricEnabled,
-                    ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '本地大模型配置（BYOK / OpenAI 兼容接口）',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '默认面向局域网 Ollama / LM Studio / vLLM，私密视频抽帧绝不上传公网。',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _baseUrlCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Base URL',
-                      hintText: 'http://192.168.1.100:11434/v1',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _modelCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '视觉 / 文本模型名',
-                      hintText: 'qwen2.5-vl:7b',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _apiKeyCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'API Key（局域网本地服务通常留空）',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
                   Row(
                     children: [
-                      FilledButton.icon(
-                        onPressed: _testingLlm ? null : _saveAndTestLlm,
-                        icon: const Icon(Icons.network_check),
-                        label: Text(_testingLlm ? '测试中...' : '保存并测试连接'),
+                      Container(
+                        width: 14,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: preset.accentColor,
+                          shape: BoxShape.circle,
+                        ),
                       ),
+                      const Spacer(),
+                      if (selected)
+                        Icon(
+                          Icons.check_circle_rounded,
+                          size: 14,
+                          color: accent,
+                        ),
                     ],
                   ),
-                  if (_llmStatus != null) ...[
-                    const SizedBox(height: 8),
-                    Text(_llmStatus!),
-                  ],
+                  const Spacer(),
+                  Container(
+                    height: 18,
+                    decoration: BoxDecoration(
+                      color: preset.cardColor,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      width: 30,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: preset.accentColor,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Container(
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: preset.secondarySurfaceColor,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
                 ],
               ),
             ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? accent : tokens.mutedText,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RadioOptionRow extends StatelessWidget {
+  const _RadioOptionRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    final tokens = AppThemeTokens.of(context);
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: selected ? accent : tokens.mutedText),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(fontSize: 12, color: tokens.mutedText),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (selected)
+              Icon(Icons.check_rounded, size: 20, color: accent)
+            else
+              const SizedBox(width: 20),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SwitchOptionRow extends StatelessWidget {
+  const _SwitchOptionRow({
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppThemeTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 14, 10),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: tokens.mutedText),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle!,
+                    style: TextStyle(fontSize: 12, color: tokens.mutedText),
+                  ),
+                ],
+              ],
+            ),
           ),
+          const SizedBox(width: 10),
+          Switch(value: value, onChanged: onChanged),
         ],
       ),
     );

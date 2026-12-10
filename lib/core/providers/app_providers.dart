@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ai/local_llm_client.dart';
@@ -8,6 +10,7 @@ import '../privacy/credential_vault.dart';
 import '../privacy/privacy_guard.dart';
 import '../sources/source_factory.dart';
 import '../storage/media_stats_repository.dart';
+import '../theme/app_themes.dart';
 import '../thumbnails/thumbnail_service.dart';
 
 /// User deletion behavior when pressing Delete inside the player or library.
@@ -24,6 +27,8 @@ class AppPreferences {
     this.secureScreenEnabled = true,
     this.appLockEnabled = false,
     this.biometricEnabled = false,
+    this.themePreset = AppThemePreset.iosDark,
+    this.localeCode = 'system',
     this.llmConfig = const LocalLlmConfig(),
   });
 
@@ -32,6 +37,8 @@ class AppPreferences {
   final bool secureScreenEnabled;
   final bool appLockEnabled;
   final bool biometricEnabled;
+  final AppThemePreset themePreset;
+  final String localeCode;
   final LocalLlmConfig llmConfig;
 
   AppPreferences copyWith({
@@ -40,6 +47,8 @@ class AppPreferences {
     bool? secureScreenEnabled,
     bool? appLockEnabled,
     bool? biometricEnabled,
+    AppThemePreset? themePreset,
+    String? localeCode,
     LocalLlmConfig? llmConfig,
   }) {
     return AppPreferences(
@@ -49,14 +58,54 @@ class AppPreferences {
       secureScreenEnabled: secureScreenEnabled ?? this.secureScreenEnabled,
       appLockEnabled: appLockEnabled ?? this.appLockEnabled,
       biometricEnabled: biometricEnabled ?? this.biometricEnabled,
+      themePreset: themePreset ?? this.themePreset,
+      localeCode: localeCode ?? this.localeCode,
       llmConfig: llmConfig ?? this.llmConfig,
     );
   }
 }
 
 class AppPreferencesNotifier extends Notifier<AppPreferences> {
+  bool _hydrated = false;
+
   @override
-  AppPreferences build() => const AppPreferences();
+  AppPreferences build() {
+    if (!_hydrated) {
+      _hydrated = true;
+      unawaited(_hydratePersisted());
+    }
+    return const AppPreferences();
+  }
+
+  Future<void> _hydratePersisted() async {
+    try {
+      final vault = ref.read(credentialVaultProvider);
+      final savedTheme = await vault.readAppPref('theme_preset');
+      final savedLocale = await vault.readAppPref('locale_code');
+      AppThemePreset? parsedTheme;
+      if (savedTheme != null) {
+        parsedTheme = AppThemePreset.values
+            .where((t) => t.name == savedTheme)
+            .firstOrNull;
+      }
+      if (parsedTheme != null || (savedLocale != null && savedLocale.isNotEmpty)) {
+        state = state.copyWith(
+          themePreset: parsedTheme ?? state.themePreset,
+          localeCode: (savedLocale != null && savedLocale.isNotEmpty)
+              ? savedLocale
+              : state.localeCode,
+        );
+      }
+    } catch (_) {
+      // Safe no-op in headless widget tests without keystore channels.
+    }
+  }
+
+  Future<void> _savePref(String key, String value) async {
+    try {
+      await ref.read(credentialVaultProvider).saveAppPref(key, value);
+    } catch (_) {}
+  }
 
   void setDeleteBehavior(DeleteBehavior behavior) {
     state = state.copyWith(deleteBehavior: behavior);
@@ -77,6 +126,16 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
 
   void setBiometricEnabled(bool enabled) {
     state = state.copyWith(biometricEnabled: enabled);
+  }
+
+  void setThemePreset(AppThemePreset preset) {
+    state = state.copyWith(themePreset: preset);
+    unawaited(_savePref('theme_preset', preset.name));
+  }
+
+  void setLocaleCode(String localeCode) {
+    state = state.copyWith(localeCode: localeCode);
+    unawaited(_savePref('locale_code', localeCode));
   }
 
   void updateLlmConfig(LocalLlmConfig config) {

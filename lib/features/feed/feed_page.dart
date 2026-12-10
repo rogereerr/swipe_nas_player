@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_localizations.dart';
 import '../../core/models/media_item.dart';
 import '../../core/player/player_pool_controller.dart';
 import '../../core/player/video_engine.dart';
@@ -342,6 +343,7 @@ class _FeedPageState extends ConsumerState<FeedPage> {
   Widget build(BuildContext context) {
     final feedState = ref.watch(feedControllerProvider);
     final isAudioOnly = ref.watch(audioOnlyModeProvider);
+    final l10n = AppLocalizations.of(context);
     _syncPoolIfNeeded(feedState);
 
     if (feedState.isLoading) {
@@ -360,13 +362,16 @@ class _FeedPageState extends ConsumerState<FeedPage> {
               children: [
                 const Icon(Icons.swipe_vertical, size: 64),
                 const SizedBox(height: 16),
-                const Text(
-                  '还没有可刷的视频',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                Text(
+                  l10n.emptyFeedTitle,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  '前往“媒体库”添加本地文件夹或局域网 NAS (SMB) 共享，即可上下滑动流畅刷片。',
+                Text(
+                  l10n.emptyFeedSubtitle,
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 20),
@@ -383,13 +388,13 @@ class _FeedPageState extends ConsumerState<FeedPage> {
                         await notifier.reloadFromRepository();
                       },
                       icon: const Icon(Icons.perm_media_outlined),
-                      label: const Text('一键加载本机视频'),
+                      label: Text(l10n.scanLocalNow),
                     ),
                     OutlinedButton.icon(
                       onPressed: () =>
                           ref.read(navigationTabProvider.notifier).selectTab(1),
                       icon: const Icon(Icons.folder_open),
-                      label: const Text('前往媒体库添加数据源'),
+                      label: Text(l10n.goToLibrary),
                     ),
                   ],
                 ),
@@ -642,7 +647,7 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
           // Clean heart icon only (no circular background wrapper)
           Positioned(
             right: 16,
-            bottom: 108,
+            bottom: 112,
             child: GestureDetector(
               key: const Key('feed_favorite_button'),
               onTap: widget.onToggleFavorite,
@@ -663,7 +668,9 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    widget.item.isFavorite ? '已收藏' : '收藏',
+                    widget.item.isFavorite
+                        ? AppLocalizations.of(context).favorited
+                        : AppLocalizations.of(context).favorite,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 11,
@@ -679,7 +686,7 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
           Positioned(
             left: 16,
             right: 80,
-            bottom: 24,
+            bottom: 34,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -702,7 +709,9 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
                   children: [
                     _MetaChip(widget.item.sourceType.name.toUpperCase()),
                     _MetaChip(_formatSize(widget.item.sizeBytes)),
-                    _MetaChip('👁 ${widget.item.playCount} 次'),
+                    _MetaChip(
+                      '👁 ${widget.item.playCount} ${AppLocalizations.of(context).viewsUnit}',
+                    ),
                     if ((widget.playbackRate - 1.0).abs() > 0.01)
                       _MetaChip('${widget.playbackRate}x'),
                     for (final tag in widget.item.tags.take(3)) _MetaChip('#$tag'),
@@ -731,17 +740,18 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
                         : viewportH;
                     final videoBottomY = (viewportH + renderedH) / 2;
                     final maxTop =
-                        (viewportH - 140.0).clamp(64.0, viewportH);
+                        (viewportH - 148.0).clamp(64.0, viewportH);
                     buttonTop = (videoBottomY + 14.0).clamp(64.0, maxTop);
                   }
 
+                  final l10n = AppLocalizations.of(context);
                   return Stack(
                     children: [
                       Positioned(
                         left: 0,
                         right: 0,
                         top: widget.isLandscape ? null : buttonTop,
-                        bottom: widget.isLandscape ? 20 : null,
+                        bottom: widget.isLandscape ? 36 : null,
                         child: Center(
                           child: OutlinedButton.icon(
                             key: const Key('feed_landscape_button'),
@@ -768,7 +778,9 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
                               size: 16,
                             ),
                             label: Text(
-                              widget.isLandscape ? '退出全屏' : '全屏观看',
+                              widget.isLandscape
+                                  ? l10n.exitFullscreen
+                                  : l10n.enterFullscreen,
                               style: const TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w500,
@@ -779,6 +791,23 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
                       ),
                     ],
                   );
+                },
+              ),
+            ),
+          // Sleek interactive video playback progress scrubber
+          if (!widget.isAudioOnly)
+            Positioned(
+              left: 14,
+              right: 14,
+              bottom: widget.isLandscape ? 8 : 4,
+              child: _FeedProgressScrubber(
+                key: const Key('feed_progress_scrubber'),
+                position: currentPos,
+                duration: totalDur,
+                formatClock: _formatClock,
+                onSeek: (target) {
+                  unawaited(handle?.seek(target));
+                  setState(() => _position = target);
                 },
               ),
             ),
@@ -802,7 +831,10 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
                 ),
                 onPressed: widget.onExitClearScreen,
                 icon: const Icon(Icons.visibility_outlined, size: 16),
-                label: const Text('退出清屏', style: TextStyle(fontSize: 12)),
+                label: Text(
+                  AppLocalizations.of(context).exitClearScreen,
+                  style: const TextStyle(fontSize: 12),
+                ),
               ),
             ),
           ),
@@ -915,6 +947,192 @@ class _AudioOnlyStage extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _FeedProgressScrubber extends StatefulWidget {
+  const _FeedProgressScrubber({
+    super.key,
+    required this.position,
+    required this.duration,
+    required this.formatClock,
+    required this.onSeek,
+  });
+
+  final Duration position;
+  final Duration duration;
+  final String Function(Duration) formatClock;
+  final ValueChanged<Duration> onSeek;
+
+  @override
+  State<_FeedProgressScrubber> createState() => _FeedProgressScrubberState();
+}
+
+class _FeedProgressScrubberState extends State<_FeedProgressScrubber> {
+  bool _dragging = false;
+  double _dragRatio = 0.0;
+
+  double _ratioFromDx(double dx, double width) {
+    if (width <= 0) return 0.0;
+    return (dx / width).clamp(0.0, 1.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalMs = widget.duration.inMilliseconds;
+    final liveRatio = totalMs > 0
+        ? (widget.position.inMilliseconds / totalMs).clamp(0.0, 1.0)
+        : 0.0;
+    final effectiveRatio = _dragging ? _dragRatio : liveRatio;
+    final previewPos = totalMs > 0
+        ? Duration(milliseconds: (effectiveRatio * totalMs).round())
+        : Duration.zero;
+    final accent = Theme.of(context).colorScheme.primary;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: totalMs > 0
+              ? (details) {
+                  final next = _ratioFromDx(details.localPosition.dx, width);
+                  widget.onSeek(
+                    Duration(milliseconds: (next * totalMs).round()),
+                  );
+                }
+              : null,
+          onHorizontalDragStart: totalMs > 0
+              ? (details) {
+                  setState(() {
+                    _dragging = true;
+                    _dragRatio = _ratioFromDx(details.localPosition.dx, width);
+                  });
+                }
+              : null,
+          onHorizontalDragUpdate: totalMs > 0
+              ? (details) {
+                  setState(() {
+                    _dragRatio = _ratioFromDx(details.localPosition.dx, width);
+                  });
+                }
+              : null,
+          onHorizontalDragEnd: totalMs > 0
+              ? (_) {
+                  final target =
+                      Duration(milliseconds: (_dragRatio * totalMs).round());
+                  setState(() => _dragging = false);
+                  widget.onSeek(target);
+                }
+              : null,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_dragging)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${widget.formatClock(previewPos)} / ${widget.formatClock(widget.duration)}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              SizedBox(
+                height: 24,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, trackConstraints) {
+                          final trackWidth = trackConstraints.maxWidth;
+                          final dotSize = _dragging ? 12.0 : 6.0;
+                          final dotLeft =
+                              (effectiveRatio * trackWidth - dotSize / 2)
+                                  .clamp(
+                            0.0,
+                            (trackWidth - dotSize).clamp(0.0, trackWidth),
+                          );
+                          return Stack(
+                            alignment: Alignment.centerLeft,
+                            clipBehavior: Clip.none,
+                            children: [
+                              Container(
+                                height: _dragging ? 4.5 : 2.5,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.24),
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                              FractionallySizedBox(
+                                widthFactor: effectiveRatio,
+                                child: Container(
+                                  height: _dragging ? 4.5 : 2.5,
+                                  decoration: BoxDecoration(
+                                    color: _dragging
+                                        ? accent
+                                        : Colors.white.withValues(alpha: 0.88),
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
+                                ),
+                              ),
+                              if (totalMs > 0)
+                                Positioned(
+                                  left: dotLeft,
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 100),
+                                    width: dotSize,
+                                    height: dotSize,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      shape: BoxShape.circle,
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black
+                                              .withValues(alpha: 0.5),
+                                          blurRadius: 4,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${widget.formatClock(previewPos)}/${widget.formatClock(widget.duration)}',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.78),
+                        fontSize: 10,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        shadows: const [
+                          Shadow(blurRadius: 4, color: Colors.black),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

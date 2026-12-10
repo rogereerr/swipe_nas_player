@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/l10n/app_localizations.dart';
 import 'core/layout/responsive_layout.dart';
 import 'core/privacy/privacy_curtain.dart';
 import 'core/providers/app_providers.dart';
+import 'core/theme/app_themes.dart';
 import 'features/feed/feed_page.dart';
 import 'features/library/library_page.dart';
 import 'features/settings/settings_page.dart';
 
-/// Root application widget with adaptive phone/tablet navigation and
+/// Root application widget with adaptive phone/tablet navigation,
+/// curated Apple-inspired / dark-cinema themes, 50-language support, and
 /// privacy curtain / app lock protection.
 class SwipeNasPlayerApp extends ConsumerWidget {
   const SwipeNasPlayerApp({super.key});
@@ -22,13 +25,11 @@ class SwipeNasPlayerApp extends ConsumerWidget {
     return MaterialApp(
       title: 'Swipe NAS Player',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.deepPurple,
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
+      theme: buildAppTheme(prefs.themePreset),
+      locale: resolvePreferredLocale(prefs.localeCode),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localeResolutionCallback: resolveSystemFallbackLocale,
       home: PrivacyCurtainWrapper(
         curtainEnabled: prefs.privacyCurtainEnabled,
         appLockEnabled: prefs.appLockEnabled,
@@ -59,24 +60,6 @@ class _AdaptiveShell extends ConsumerWidget {
     SettingsPage(),
   ];
 
-  static const _destinations = <NavigationDestination>[
-    NavigationDestination(
-      icon: Icon(Icons.play_circle_outline),
-      selectedIcon: Icon(Icons.play_circle),
-      label: 'Feed',
-    ),
-    NavigationDestination(
-      icon: Icon(Icons.folder_outlined),
-      selectedIcon: Icon(Icons.folder),
-      label: 'Library',
-    ),
-    NavigationDestination(
-      icon: Icon(Icons.settings_outlined),
-      selectedIcon: Icon(Icons.settings),
-      label: 'Settings',
-    ),
-  ];
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedIndex = ref.watch(navigationTabProvider);
@@ -84,6 +67,7 @@ class _AdaptiveShell extends ConsumerWidget {
     final useRail = ResponsiveLayout.isTabletOrLarger(context);
     final isImmersiveFeed =
         selectedIndex == 0 && ref.watch(immersiveFeedProvider);
+    final l10n = AppLocalizations.of(context);
 
     if (useRail) {
       return Scaffold(
@@ -94,21 +78,21 @@ class _AdaptiveShell extends ConsumerWidget {
                 selectedIndex: selectedIndex,
                 onDestinationSelected: onSelect,
                 labelType: NavigationRailLabelType.all,
-                destinations: const [
+                destinations: [
                   NavigationRailDestination(
-                    icon: Icon(Icons.play_circle_outline),
-                    selectedIcon: Icon(Icons.play_circle),
-                    label: Text('Feed'),
+                    icon: const Icon(Icons.play_circle_outline_rounded),
+                    selectedIcon: const Icon(Icons.play_circle_rounded),
+                    label: Text(l10n.tabFeed),
                   ),
                   NavigationRailDestination(
-                    icon: Icon(Icons.folder_outlined),
-                    selectedIcon: Icon(Icons.folder),
-                    label: Text('Library'),
+                    icon: const Icon(Icons.folder_outlined),
+                    selectedIcon: const Icon(Icons.folder_rounded),
+                    label: Text(l10n.tabLibrary),
                   ),
                   NavigationRailDestination(
-                    icon: Icon(Icons.settings_outlined),
-                    selectedIcon: Icon(Icons.settings),
-                    label: Text('Settings'),
+                    icon: const Icon(Icons.settings_outlined),
+                    selectedIcon: const Icon(Icons.settings_rounded),
+                    label: Text(l10n.tabSettings),
                   ),
                 ],
               ),
@@ -124,10 +108,29 @@ class _AdaptiveShell extends ConsumerWidget {
       body: _pages[selectedIndex],
       bottomNavigationBar: isImmersiveFeed
           ? null
-          : NavigationBar(
-              selectedIndex: selectedIndex,
-              onDestinationSelected: onSelect,
-              destinations: _destinations,
+          : FrostedBottomBarShell(
+              child: NavigationBar(
+                height: 54,
+                selectedIndex: selectedIndex,
+                onDestinationSelected: onSelect,
+                destinations: [
+                  NavigationDestination(
+                    icon: const Icon(Icons.play_circle_outline_rounded),
+                    selectedIcon: const Icon(Icons.play_circle_rounded),
+                    label: l10n.tabFeed,
+                  ),
+                  NavigationDestination(
+                    icon: const Icon(Icons.folder_outlined),
+                    selectedIcon: const Icon(Icons.folder_rounded),
+                    label: l10n.tabLibrary,
+                  ),
+                  NavigationDestination(
+                    icon: const Icon(Icons.settings_outlined),
+                    selectedIcon: const Icon(Icons.settings_rounded),
+                    label: l10n.tabSettings,
+                  ),
+                ],
+              ),
             ),
     );
   }

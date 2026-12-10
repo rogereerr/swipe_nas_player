@@ -4,10 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_localizations.dart';
 import '../../core/layout/responsive_layout.dart';
 import '../../core/models/media_item.dart';
 import '../../core/models/source_config.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/theme/app_themes.dart';
 import '../../core/thumbnails/local_thumbnail_image.dart';
 import '../feed/feed_controller.dart';
 import 'widgets/add_source_dialog.dart';
@@ -246,6 +248,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final tokens = AppThemeTokens.of(context);
+    final accent = Theme.of(context).colorScheme.primary;
     return Scaffold(
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -263,7 +268,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                         autofocus: true,
                         decoration: InputDecoration(
                           isDense: true,
-                          hintText: '搜索片名或 AI 标签...',
+                          hintText: l10n.searchLibraryHint,
                           border: InputBorder.none,
                           suffixIcon: IconButton(
                             icon: const Icon(Icons.close, size: 20),
@@ -280,7 +285,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                           _loadData();
                         },
                       )
-                    : const Text('媒体库'),
+                    : Text(l10n.libraryTitle),
                 actions: [
                   if (!_searchExpanded)
                     IconButton(
@@ -333,7 +338,12 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                 padding: const EdgeInsets.only(right: 6),
                                 child: ChoiceChip(
                                   visualDensity: VisualDensity.compact,
-                                  label: const Text('全部源'),
+                                  side: BorderSide.none,
+                                  shape: const StadiumBorder(),
+                                  backgroundColor: tokens.secondaryFill,
+                                  selectedColor: accent.withValues(alpha: 0.2),
+                                  showCheckmark: false,
+                                  label: Text(l10n.allSources),
                                   selected: _selectedSourceId == null,
                                   onSelected: (_) {
                                     _selectedSourceId = null;
@@ -346,6 +356,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                   padding: const EdgeInsets.only(right: 6),
                                   child: InputChip(
                                     visualDensity: VisualDensity.compact,
+                                    side: BorderSide.none,
+                                    shape: const StadiumBorder(),
+                                    backgroundColor: tokens.secondaryFill,
+                                    selectedColor: accent.withValues(alpha: 0.2),
+                                    showCheckmark: false,
                                     avatar: Icon(
                                       s.type == MediaSourceType.smb
                                           ? Icons.dns_outlined
@@ -376,7 +391,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                 child: Row(
                                   children: [
                                     _FilterPill(
-                                      label: '全部',
+                                      label: l10n.filterAll,
                                       selected: _filter == _LibraryFilter.all,
                                       onTap: () {
                                         _filter = _LibraryFilter.all;
@@ -385,7 +400,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                     ),
                                     const SizedBox(width: 6),
                                     _FilterPill(
-                                      label: '收藏',
+                                      label: l10n.filterFavorites,
                                       selected:
                                           _filter == _LibraryFilter.favorites,
                                       onTap: () {
@@ -395,7 +410,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                     ),
                                     const SizedBox(width: 6),
                                     _FilterPill(
-                                      label: '待清理箱',
+                                      label: l10n.filterTrash,
                                       selected: _filter == _LibraryFilter.trashed,
                                       onTap: () {
                                         _filter = _LibraryFilter.trashed;
@@ -408,6 +423,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                             ),
                             PopupMenuButton<LibrarySort>(
                               tooltip: '排序方式',
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              color: tokens.cardBackground,
                               initialValue: _sort,
                               onSelected: (val) {
                                 _sort = val;
@@ -537,6 +556,7 @@ class _FilterPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final tokens = AppThemeTokens.of(context);
     return InkWell(
       borderRadius: BorderRadius.circular(16),
       onTap: onTap,
@@ -544,8 +564,8 @@ class _FilterPill extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
         decoration: BoxDecoration(
           color: selected
-              ? scheme.secondaryContainer
-              : scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+              ? scheme.primary.withValues(alpha: 0.18)
+              : tokens.secondaryFill.withValues(alpha: 0.72),
           borderRadius: BorderRadius.circular(16),
         ),
         child: Text(
@@ -553,7 +573,7 @@ class _FilterPill extends StatelessWidget {
           style: TextStyle(
             fontSize: 12,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
+            color: selected ? scheme.primary : tokens.mutedText,
           ),
         ),
       ),
