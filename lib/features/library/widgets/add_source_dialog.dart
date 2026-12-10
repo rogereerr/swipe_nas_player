@@ -1,0 +1,269 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import '../../../core/models/media_item.dart';
+import '../../../core/models/source_config.dart';
+
+/// Result returned when the user submits [AddSourceDialog].
+class AddSourceResult {
+  const AddSourceResult({
+    required this.config,
+    this.password = '',
+  });
+
+  final SourceConfig config;
+  final String password;
+}
+
+/// Dialog allowing users to add either a Local Directory or an SMB v2/v3 share.
+class AddSourceDialog extends StatefulWidget {
+  const AddSourceDialog({super.key});
+
+  @override
+  State<AddSourceDialog> createState() => _AddSourceDialogState();
+}
+
+class _AddSourceDialogState extends State<AddSourceDialog> {
+  MediaSourceType _type = MediaSourceType.local;
+  final _nameCtrl = TextEditingController();
+  final _pathCtrl = TextEditingController();
+  final _hostCtrl = TextEditingController();
+  final _portCtrl = TextEditingController(text: '445');
+  final _shareCtrl = TextEditingController();
+  final _userCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
+  final _domainCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _pathCtrl.dispose();
+    _hostCtrl.dispose();
+    _portCtrl.dispose();
+    _shareCtrl.dispose();
+    _userCtrl.dispose();
+    _passCtrl.dispose();
+    _domainCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickLocalDirectory() async {
+    if (kIsWeb) {
+      _pathCtrl.text = '/demo_videos';
+      if (_nameCtrl.text.isEmpty) _nameCtrl.text = 'Web 演示目录';
+      setState(() {});
+      return;
+    }
+    final picked = await FilePicker.pickDirectory(
+      dialogTitle: '选择本地视频文件夹',
+    );
+    if (picked != null) {
+      final resolved =
+          picked.scheme == 'file' ? picked.toFilePath() : picked.toString();
+      _pathCtrl.text = resolved;
+      if (_nameCtrl.text.isEmpty) {
+        final parts =
+            resolved.split(RegExp(r'[/\\]')).where((e) => e.isNotEmpty);
+        _nameCtrl.text = parts.isNotEmpty ? parts.last : '本地文件夹';
+      }
+      setState(() {});
+    }
+  }
+
+  void _submit() {
+    final nowId = 'src_${DateTime.now().millisecondsSinceEpoch}';
+    if (_type == MediaSourceType.local) {
+      final path = _pathCtrl.text.trim();
+      if (path.isEmpty) return;
+      final name = _nameCtrl.text.trim().isEmpty ? '本地目录' : _nameCtrl.text.trim();
+      Navigator.of(context).pop(
+        AddSourceResult(
+          config: SourceConfig(
+            id: nowId,
+            name: name,
+            type: MediaSourceType.local,
+            rootPath: path,
+            createdAt: DateTime.now(),
+          ),
+        ),
+      );
+      return;
+    }
+
+    final host = _hostCtrl.text.trim();
+    final share = _shareCtrl.text.trim();
+    if (host.isEmpty || share.isEmpty) return;
+    final name = _nameCtrl.text.trim().isEmpty ? '$host/$share' : _nameCtrl.text.trim();
+    final port = int.tryParse(_portCtrl.text.trim()) ?? 445;
+    Navigator.of(context).pop(
+      AddSourceResult(
+        config: SourceConfig(
+          id: nowId,
+          name: name,
+          type: MediaSourceType.smb,
+          host: host,
+          port: port,
+          shareName: share,
+          rootPath: _pathCtrl.text.trim(),
+          username: _userCtrl.text.trim(),
+          domain: _domainCtrl.text.trim(),
+          createdAt: DateTime.now(),
+        ),
+        password: _passCtrl.text,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('添加数据源'),
+      content: SingleChildScrollView(
+        child: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SegmentedButton<MediaSourceType>(
+                segments: const [
+                  ButtonSegment(
+                    value: MediaSourceType.local,
+                    icon: Icon(Icons.folder_outlined),
+                    label: Text('本地文件夹'),
+                  ),
+                  ButtonSegment(
+                    value: MediaSourceType.smb,
+                    icon: Icon(Icons.dns_outlined),
+                    label: Text('SMB / NAS'),
+                  ),
+                ],
+                selected: {_type},
+                onSelectionChanged: (sel) => setState(() => _type = sel.first),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: '显示名称（可选）',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (_type == MediaSourceType.local) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _pathCtrl,
+                        decoration: const InputDecoration(
+                          labelText: '目录路径',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: _pickLocalDirectory,
+                      icon: const Icon(Icons.folder_open),
+                      label: const Text('选择'),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: _hostCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'NAS / 电脑 IP 或主机名 *',
+                          hintText: '192.168.1.100',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _portCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: '端口',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _shareCtrl,
+                  decoration: const InputDecoration(
+                    labelText: '共享名 (Share Name) *',
+                    hintText: 'movies',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _pathCtrl,
+                  decoration: const InputDecoration(
+                    labelText: '子目录路径（可选，默认共享根目录）',
+                    hintText: '/collection',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _userCtrl,
+                        decoration: const InputDecoration(
+                          labelText: '用户名（匿名留空）',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _passCtrl,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: '密码（加密存储）',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _domainCtrl,
+                  decoration: const InputDecoration(
+                    labelText: '工作组 / 域（可选）',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('保存并扫描'),
+        ),
+      ],
+    );
+  }
+}

@@ -1,0 +1,150 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../ai/local_llm_client.dart';
+import '../database/database_factory.dart';
+import '../player/media_kit_video_engine.dart';
+import '../player/video_engine.dart';
+import '../privacy/credential_vault.dart';
+import '../privacy/privacy_guard.dart';
+import '../sources/source_factory.dart';
+import '../storage/media_stats_repository.dart';
+import '../thumbnails/thumbnail_service.dart';
+
+/// User deletion behavior when pressing Delete inside the player or library.
+enum DeleteBehavior {
+  moveToSwipeTrash,
+  permanentWithConfirm,
+}
+
+/// Application preferences state managed by [AppPreferencesNotifier].
+class AppPreferences {
+  const AppPreferences({
+    this.deleteBehavior = DeleteBehavior.moveToSwipeTrash,
+    this.privacyCurtainEnabled = true,
+    this.secureScreenEnabled = true,
+    this.appLockEnabled = false,
+    this.biometricEnabled = false,
+    this.llmConfig = const LocalLlmConfig(),
+  });
+
+  final DeleteBehavior deleteBehavior;
+  final bool privacyCurtainEnabled;
+  final bool secureScreenEnabled;
+  final bool appLockEnabled;
+  final bool biometricEnabled;
+  final LocalLlmConfig llmConfig;
+
+  AppPreferences copyWith({
+    DeleteBehavior? deleteBehavior,
+    bool? privacyCurtainEnabled,
+    bool? secureScreenEnabled,
+    bool? appLockEnabled,
+    bool? biometricEnabled,
+    LocalLlmConfig? llmConfig,
+  }) {
+    return AppPreferences(
+      deleteBehavior: deleteBehavior ?? this.deleteBehavior,
+      privacyCurtainEnabled:
+          privacyCurtainEnabled ?? this.privacyCurtainEnabled,
+      secureScreenEnabled: secureScreenEnabled ?? this.secureScreenEnabled,
+      appLockEnabled: appLockEnabled ?? this.appLockEnabled,
+      biometricEnabled: biometricEnabled ?? this.biometricEnabled,
+      llmConfig: llmConfig ?? this.llmConfig,
+    );
+  }
+}
+
+class AppPreferencesNotifier extends Notifier<AppPreferences> {
+  @override
+  AppPreferences build() => const AppPreferences();
+
+  void setDeleteBehavior(DeleteBehavior behavior) {
+    state = state.copyWith(deleteBehavior: behavior);
+  }
+
+  void setPrivacyCurtainEnabled(bool enabled) {
+    state = state.copyWith(privacyCurtainEnabled: enabled);
+  }
+
+  void setSecureScreenEnabled(bool enabled) {
+    state = state.copyWith(secureScreenEnabled: enabled);
+    ref.read(privacyGuardProvider).setSecureScreen(enabled);
+  }
+
+  void setAppLockEnabled(bool enabled) {
+    state = state.copyWith(appLockEnabled: enabled);
+  }
+
+  void setBiometricEnabled(bool enabled) {
+    state = state.copyWith(biometricEnabled: enabled);
+  }
+
+  void updateLlmConfig(LocalLlmConfig config) {
+    state = state.copyWith(llmConfig: config);
+  }
+}
+
+/// Active navigation tab index (0 = Feed, 1 = Library, 2 = Settings).
+class NavigationTabNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void selectTab(int index) => state = index;
+}
+
+final mediaStatsRepositoryProvider = Provider<MediaStatsRepository>((ref) {
+  return createDefaultMediaStatsRepository();
+});
+
+final credentialVaultProvider = Provider<CredentialVault>((ref) {
+  return CredentialVault();
+});
+
+final privacyGuardProvider = Provider<PrivacyGuard>((ref) {
+  return PrivacyGuard();
+});
+
+final videoEngineProvider = Provider<VideoEngine>((ref) {
+  return const MediaKitVideoEngine();
+});
+
+final localLlmClientProvider = Provider<LocalLlmClient>((ref) {
+  return LocalLlmClient();
+});
+
+final thumbnailServiceProvider = Provider<ThumbnailService>((ref) {
+  final engine = ref.watch(videoEngineProvider);
+  final service = ThumbnailService(engine: engine);
+  ref.onDispose(service.dispose);
+  return service;
+});
+
+final mediaSourceRegistryProvider = Provider<MediaSourceRegistry>((ref) {
+  final vault = ref.watch(credentialVaultProvider);
+  final registry = MediaSourceRegistry(vault: vault);
+  ref.onDispose(registry.dispose);
+  return registry;
+});
+
+/// Optional callback invoked by [PrivacyCurtainWrapper] when the app enters
+/// background so active playback pauses immediately.
+class ActivePauseHookNotifier extends Notifier<Future<void> Function()?> {
+  @override
+  Future<void> Function()? build() => null;
+
+  void register(Future<void> Function()? hook) => state = hook;
+}
+
+final activePauseHookProvider =
+    NotifierProvider<ActivePauseHookNotifier, Future<void> Function()?>(
+  ActivePauseHookNotifier.new,
+);
+
+final appPreferencesProvider =
+    NotifierProvider<AppPreferencesNotifier, AppPreferences>(
+  AppPreferencesNotifier.new,
+);
+
+final navigationTabProvider = NotifierProvider<NavigationTabNotifier, int>(
+  NavigationTabNotifier.new,
+);

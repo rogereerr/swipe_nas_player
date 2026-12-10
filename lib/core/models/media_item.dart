@@ -1,0 +1,107 @@
+/// Supported storage backends for a media item.
+enum MediaSourceType {
+  local,
+  smb,
+  webdav,
+}
+
+/// Sorting options for the media library waterfall view.
+enum LibrarySort {
+  newestAdded,
+  nameAsc,
+  sizeDesc,
+  playCountAsc,
+  playCountDesc,
+  lastPlayedDesc,
+  coldLargeFirst,
+}
+
+/// Core domain model representing a playable video, its local usage stats,
+/// trash status, and Phase 2 local-AI metadata.
+class MediaItem {
+  const MediaItem({
+    required this.id,
+    required this.sourceId,
+    required this.sourceType,
+    required this.relativePath,
+    required this.title,
+    required this.uri,
+    this.sizeBytes = 0,
+    this.durationMs = 0,
+    this.codec = '',
+    this.playCount = 0,
+    this.lastPlayedAt,
+    this.lastPositionMs = 0,
+    this.completionRate = 0.0,
+    this.isFavorite = false,
+    this.isTrashed = false,
+    this.aiSummary = '',
+    this.tags = const [],
+    this.thumbnailPath,
+    this.updatedAt,
+  });
+
+  final String id;
+  final String sourceId;
+  final MediaSourceType sourceType;
+  final String relativePath;
+  final String title;
+  final String uri;
+  final int sizeBytes;
+  final int durationMs;
+  final String codec;
+  final int playCount;
+  final DateTime? lastPlayedAt;
+  final int lastPositionMs;
+  final double completionRate;
+  final bool isFavorite;
+  final bool isTrashed;
+  final String aiSummary;
+  final List<String> tags;
+  final String? thumbnailPath;
+  final DateTime? updatedAt;
+
+  MediaItem copyWith({
+    String? id,
+    String? sourceId,
+    MediaSourceType? sourceType,
+    String? relativePath,
+    String? title,
+    String? uri,
+    int? sizeBytes,
+    int? durationMs,
+    String? codec,
+    int? playCount,
+    DateTime? lastPlayedAt,
+    int? lastPositionMs,
+    double? completionRate,
+    bool? isFavorite,
+    bool? isTrashed,
+    String? aiSummary,
+    List<String>? tags,
+    String? thumbnailPath,
+    DateTime? updatedAt,
+  }) {
+    return MediaItem(
+      id: id ?? this.id,
+      sourceId: sourceId ?? this.sourceId,
+      sourceType: sourceType ?? this.sourceType,
+      relativePath: relativePath ?? this.relativePath,
+      title: title ?? this.title,
+      uri: uri ?? this.uri,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      durationMs: durationMs ?? this.durationMs,
+      codec: codec ?? this.codec,
+      playCount: playCount ?? this.playCount,
+      lastPlayedAt: lastPlayedAt ?? this.lastPlayedAt,
+      lastPositionMs: lastPositionMs ?? this.lastPositionMs,
+      completionRate: completionRate ?? this.completionRate,
+      isFavorite: isFavorite ?? this.isFavorite,
+      isTrashed: isTrashed ?? this.isTrashed,
+      aiSummary: aiSummary ?? this.aiSummary,
+      tags: tags ?? this.tags,
+      thumbnailPath: thumbnailPath ?? this.thumbnailPath,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+}
