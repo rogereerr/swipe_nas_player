@@ -461,7 +461,7 @@ class _FeedPageState extends ConsumerState<FeedPage> {
     );
   }
 
-  void _handleDesktopWheel(PointerScrollSignal signal) {
+  void _handleDesktopWheel(PointerScrollEvent signal) {
     final dy = signal.scrollDelta.dy;
     if (dy == 0) return;
     final now = DateTime.now();
@@ -471,7 +471,6 @@ class _FeedPageState extends ConsumerState<FeedPage> {
     }
     _desktopWheelAccum += dy;
     if (_desktopWheelAccum.abs() < 24) return;
-    if (_pageController.isAnimating) return;
     final state = ref.read(feedControllerProvider);
     if (state.items.isEmpty || !_pageController.hasClients) return;
     final forward = _desktopWheelAccum > 0;
@@ -569,7 +568,7 @@ class _FeedPageState extends ConsumerState<FeedPage> {
         body: Listener(
           onPointerSignal: _isDesktopFeed
               ? (event) {
-                  if (event is PointerScrollSignal) {
+                  if (event is PointerScrollEvent) {
                     _handleDesktopWheel(event);
                   }
                 }
