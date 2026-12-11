@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import '../models/media_item.dart';
-import '../models/source_config.dart';
 import 'video_engine.dart';
 
 /// Resolves a playable [Uri] for a [MediaItem] when loading into the pool.

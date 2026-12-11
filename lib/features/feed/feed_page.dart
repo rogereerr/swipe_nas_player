@@ -1411,7 +1411,7 @@ class _VolumeControlState extends State<_VolumeControl> {
               color: Colors.black.withValues(alpha: 0.45),
               shape: BoxShape.circle,
               boxShadow: const [
-                Shadow(blurRadius: 6, color: Colors.black54),
+                BoxShadow(blurRadius: 6, color: Colors.black54),
               ],
             ),
             child: Icon(_icon, size: 22, color: Colors.white),
