@@ -44,6 +44,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   bool _loading = false;
   bool _selectionMode = false;
   bool _batchBusy = false;
+  bool _folderMode = false;
+  String _folderPath = '';
+  bool _showAllRecursive = false;
   final Set<String> _selectedItemIds = {};
   final TextEditingController _searchCtrl = TextEditingController();
 
@@ -66,9 +69,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   int get _selectedTotalBytes =>
       _selectedItems.fold<int>(0, (sum, item) => sum + item.sizeBytes);
 
-  bool get _allVisibleSelected =>
-      _items.isNotEmpty &&
-      _items.every((item) => _selectedItemIds.contains(item.id));
+  bool get _allVisibleSelected {
+    final visible = _visibleItems;
+    return visible.isNotEmpty &&
+        visible.every((item) => _selectedItemIds.contains(item.id));
+  }
 
   Future<void> _loadData() async {
     setState(() => _loading = true);
@@ -151,7 +156,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       } else {
         _selectedItemIds
           ..clear()
-          ..addAll(_items.map((e) => e.id));
+          ..addAll(_visibleItems.map((e) => e.id));
       }
     });
   }
@@ -198,6 +203,66 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       grouped.putIfAbsent(item.sourceId, () => []).add(item);
     }
     return grouped;
+  }
+
+  List<String> _pathParts(String relativePath) => relativePath
+      .split('/')
+      .where((s) => s.isNotEmpty)
+      .toList(growable: false);
+
+  /// Direct child folders of [path], with recursive video counts.
+  List<_FolderEntry> _foldersAt(String path) {
+    final prefixParts = _pathParts(path);
+    final depth = prefixParts.length;
+    final names = <String>{};
+    final counts = <String, int>{};
+    for (final item in _items) {
+      final parts = _pathParts(item.relativePath);
+      if (parts.length <= depth + 1) continue;
+      var matches = true;
+      for (var i = 0; i < depth; i++) {
+        if (parts[i] != prefixParts[i]) {
+          matches = false;
+          break;
+        }
+      }
+      if (!matches) continue;
+      final child = parts[depth];
+      names.add(child);
+      counts[child] = (counts[child] ?? 0) + 1;
+    }
+    return names
+        .map(
+          (name) => _FolderEntry(
+            path: path.isEmpty ? name : '$path/$name',
+            name: name,
+            count: counts[name] ?? 0,
+          ),
+        )
+        .toList(growable: false)
+      ..sort((a, b) => a.name.compareTo(b.name));
+  }
+
+  /// Videos inside [path]. When [recursive] is false only direct children are
+  /// returned; otherwise nested subfolders are included too.
+  List<MediaItem> _videosUnder(String path, {required bool recursive}) {
+    final prefixParts = _pathParts(path);
+    final depth = prefixParts.length;
+    return _items.where((item) {
+      final parts = _pathParts(item.relativePath);
+      if (parts.length <= depth) return false;
+      for (var i = 0; i < depth; i++) {
+        if (parts[i] != prefixParts[i]) return false;
+      }
+      if (parts.length == depth + 1) return true;
+      return recursive;
+    }).toList(growable: false);
+  }
+
+  List<MediaItem> get _visibleItems {
+    if (!_folderMode) return _items;
+    final recursive = _showAllRecursive || _foldersAt(_folderPath).isEmpty;
+    return _videosUnder(_folderPath, recursive: recursive);
   }
 
   Future<void> _batchRestoreTrashed() async {
@@ -547,11 +612,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     return src.resolvePlayableUri(item);
   }
 
-  void _openInFeed(int index) {
+  void _openInFeed(int index, {List<MediaItem>? queue}) {
     if (_filter == _LibraryFilter.trashed) return;
     ref
         .read(feedControllerProvider.notifier)
-        .setQueue(_items, initialIndex: index);
+        .setQueue(queue ?? _items, initialIndex: index);
     ref.read(navigationTabProvider.notifier).selectTab(0);
   }
 
@@ -599,6 +664,156 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       return '没有匹配当前标签筛选的视频';
     }
     return '暂无视频，点击右上角 + 添加本地文件夹或 SMB 共享';
+  }
+
+  Widget _buildVideoGrid(
+    BuildContext context,
+    int cols,
+    List<MediaItem> items,
+  ) {
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+      sliver: SliverGrid(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: cols,
+          crossAxisSpacing: 10,
+          mainAxisSpacing: 10,
+          childAspectRatio: 0.72,
+        ),
+        delegate: SliverChildBuilderDelegate(
+          (context, index) {
+            final item = items[index];
+            final isSelected = _selectedItemIds.contains(item.id);
+            return _MediaCard(
+              key: ValueKey(item.id),
+              item: item,
+              formattedSize: _formatSize(item.sizeBytes),
+              resolveUri: () => _resolveThumbUri(item),
+              selectionMode: _selectionMode,
+              selected: isSelected,
+              onTap: _selectionMode
+                  ? () => _toggleItemSelection(item)
+                  : () => _openInFeed(index, queue: items),
+              onLongPress: _selectionMode
+                  ? () => _toggleItemSelection(item)
+                  : () => _enterSelectionWith(item),
+              onRestore: item.isTrashed && !_selectionMode
+                  ? () => _restoreTrashedItem(item)
+                  : null,
+            );
+          },
+          childCount: items.length,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFolderGrid(
+    BuildContext context,
+    int cols,
+    List<_FolderEntry> folders,
+  ) {
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      sliver: SliverGrid(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: cols,
+          crossAxisSpacing: 10,
+          mainAxisSpacing: 10,
+          childAspectRatio: 1.35,
+        ),
+        delegate: SliverChildBuilderDelegate(
+          (context, index) {
+            final folder = folders[index];
+            return _FolderCard(
+              key: ValueKey(folder.path),
+              entry: folder,
+              onTap: () => setState(() {
+                _folderPath = folder.path;
+                _showAllRecursive = false;
+              }),
+            );
+          },
+          childCount: folders.length,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFolderBreadcrumb(BuildContext context) {
+    final parts = _pathParts(_folderPath);
+    final style = Theme.of(context).textTheme.labelMedium;
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              TextButton.icon(
+                onPressed: () => setState(() {
+                  _folderPath = '';
+                  _showAllRecursive = false;
+                }),
+                icon: const Icon(Icons.folder_open_outlined, size: 16),
+                label: const Text('根目录'),
+              ),
+              for (var i = 0; i < parts.length; i++) ...[
+                const Icon(Icons.chevron_right, size: 16),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _folderPath = parts.sublist(0, i + 1).join('/');
+                    _showAllRecursive = false;
+                  }),
+                  child: Text(
+                    parts[i],
+                    style: style,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFolderActionRow(
+    BuildContext context,
+    List<_FolderEntry> folders,
+    List<MediaItem> videos,
+  ) {
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+        child: Row(
+          children: [
+            if (folders.isNotEmpty)
+              FilledButton.icon(
+                onPressed: () =>
+                    setState(() => _showAllRecursive = !_showAllRecursive),
+                icon: Icon(
+                  _showAllRecursive
+                      ? Icons.folder_outlined
+                      : Icons.playlist_play_rounded,
+                  size: 18,
+                ),
+                label: Text(
+                  _showAllRecursive
+                      ? '返回文件夹'
+                      : '显示全部视频（含 ${folders.length} 个子文件夹）',
+                ),
+              ),
+            const SizedBox(width: 8),
+            Text(
+              '${videos.length} 个视频',
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _openTagFilterDropdown(
@@ -1072,6 +1287,19 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                       )
                     : Text(l10n.libraryTitle),
                 actions: [
+                  IconButton(
+                    tooltip: _folderMode ? '显示全部视频' : '按文件夹浏览',
+                    onPressed: () => setState(() {
+                      _folderMode = !_folderMode;
+                      _folderPath = '';
+                      _showAllRecursive = false;
+                    }),
+                    icon: Icon(
+                      _folderMode
+                          ? Icons.grid_view_rounded
+                          : Icons.folder_outlined,
+                    ),
+                  ),
                   if (!_searchExpanded)
                     IconButton(
                       tooltip: '搜索',
@@ -1138,6 +1366,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                   selected: _selectedSourceId == null,
                                   onSelected: (_) {
                                     _selectedSourceId = null;
+                                    _folderPath = '';
+                                    _showAllRecursive = false;
                                     _loadData();
                                   },
                                 ),
@@ -1163,6 +1393,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                     selected: _selectedSourceId == s.id,
                                     onSelected: (_) {
                                       _selectedSourceId = s.id;
+                                      _folderPath = '';
+                                      _showAllRecursive = false;
                                       _loadData();
                                     },
                                     onDeleted: () async {
@@ -1349,45 +1581,88 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                     ),
                   ),
                 )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-                  sliver: SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: cols,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                      childAspectRatio: 0.72,
-                    ),
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final item = _items[index];
-                        final isSelected = _selectedItemIds.contains(item.id);
-                        return _MediaCard(
-                          key: ValueKey(item.id),
-                          item: item,
-                          formattedSize: _formatSize(item.sizeBytes),
-                          resolveUri: () => _resolveThumbUri(item),
-                          selectionMode: _selectionMode,
-                          selected: isSelected,
-                          onTap: _selectionMode
-                              ? () => _toggleItemSelection(item)
-                              : () => _openInFeed(index),
-                          onLongPress: () => _selectionMode
-                              ? _toggleItemSelection(item)
-                              : _enterSelectionWith(item),
-                          onRestore: item.isTrashed && !_selectionMode
-                              ? () => _restoreTrashedItem(item)
-                              : null,
-                        );
-                      },
-                      childCount: _items.length,
-                    ),
-                  ),
+              else if (_folderMode) ...[
+                _buildFolderBreadcrumb(context),
+                _buildFolderActionRow(
+                  context,
+                  _foldersAt(_folderPath),
+                  _visibleItems,
                 ),
+                if (!_showAllRecursive && _foldersAt(_folderPath).isNotEmpty)
+                  _buildFolderGrid(context, cols, _foldersAt(_folderPath)),
+                if (_visibleItems.isNotEmpty)
+                  _buildVideoGrid(context, cols, _visibleItems),
+              ] else
+                _buildVideoGrid(context, cols, _items),
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _FolderEntry {
+  const _FolderEntry({
+    required this.path,
+    required this.name,
+    required this.count,
+  });
+
+  final String path;
+  final String name;
+  final int count;
+}
+
+class _FolderCard extends StatelessWidget {
+  const _FolderCard({
+    super.key,
+    required this.entry,
+    required this.onTap,
+  });
+
+  final _FolderEntry entry;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final tokens = AppThemeTokens.of(context);
+    return Card(
+      color: tokens.cardBackground,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.folder_rounded, size: 28, color: scheme.primary),
+              const SizedBox(height: 8),
+              Text(
+                entry.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: scheme.onSurface,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${entry.count} 个视频',
+                style: TextStyle(
+                  color: scheme.onSurface.withValues(alpha: 0.65),
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
