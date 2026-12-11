@@ -50,19 +50,34 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     return root.replace(path: '$base$clean');
   }
 
+  String _decodeXmlEntities(String value) => value
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&apos;', "'");
+
+  String _decodePercentSafely(String value) {
+    try {
+      return Uri.decodeFull(value);
+    } on FormatException {
+      return value;
+    }
+  }
+
   String _relativeFromHref(String href) {
     var raw = href.replaceAll(RegExp(r'<!\[CDATA\[|\]\]>'), '');
     final parsed = Uri.tryParse(raw);
-    var path = parsed != null && parsed.path.isNotEmpty ? parsed.path : raw;
-    // Uri.path decodes %xx, but XML entities such as &amp; remain encoded in
-    // hrefs returned by some servers (e.g. Synology). Decode them here so the
-    // relative path matches the real on-disk name.
-    path = path
-        .replaceAll('&amp;', '&')
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&quot;', '"')
-        .replaceAll('&apos;', "'");
+    final usedParsedPath = parsed != null && parsed.path.isNotEmpty;
+    var path = usedParsedPath ? parsed.path : raw;
+    // Some servers (e.g. Synology) put XML entities in hrefs. Uri.path already
+    // decodes %xx when parsing succeeds, but when parsing fails we fall back to
+    // the raw href and must decode percent sequences ourselves. Otherwise
+    // Chinese filenames show up as @%E5%B0%8F%E6%9C%A8... instead of @小木...
+    path = _decodeXmlEntities(path);
+    if (!usedParsedPath) {
+      path = _decodePercentSafely(path);
+    }
     final rootPath = _rootUri.path;
     final prefix = rootPath.endsWith('/') ? rootPath : '$rootPath/';
     if (path.startsWith(prefix)) path = path.substring(prefix.length);

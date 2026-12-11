@@ -42,6 +42,7 @@ class _FeedPageState extends ConsumerState<FeedPage> {
   StreamSubscription<bool>? _completedSub;
 
   double _playbackRate = 1.0;
+  double _volume = 100;
   bool _clearScreenMode = false;
   bool _isLandscape = false;
 
@@ -250,6 +251,11 @@ class _FeedPageState extends ConsumerState<FeedPage> {
         ),
       );
     }
+  }
+
+  void _onVolumeChanged(double volume) {
+    setState(() => _volume = volume);
+    unawaited(_pool.setVolume(volume));
   }
 
   Future<void> _onPageChanged(int index) async {
@@ -588,6 +594,8 @@ class _FeedPageState extends ConsumerState<FeedPage> {
                 item: item,
                 handle: handle,
                 playbackRate: _playbackRate,
+                volume: _volume,
+                onVolumeChanged: _onVolumeChanged,
                 isAudioOnly: isAudioOnly,
                 isClearScreen: _clearScreenMode,
                 isLandscape: _isLandscape,
@@ -617,6 +625,8 @@ class _FeedItemSlide extends StatefulWidget {
     required this.item,
     required this.handle,
     required this.playbackRate,
+    required this.volume,
+    required this.onVolumeChanged,
     required this.isAudioOnly,
     required this.isClearScreen,
     required this.isLandscape,
@@ -630,6 +640,8 @@ class _FeedItemSlide extends StatefulWidget {
   final MediaItem item;
   final VideoPlayerHandle? handle;
   final double playbackRate;
+  final double volume;
+  final ValueChanged<double> onVolumeChanged;
   final bool isAudioOnly;
   final bool isClearScreen;
   final bool isLandscape;
@@ -732,6 +744,15 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
     final m = (total ~/ 60).toString().padLeft(2, '0');
     final s = (total % 60).toString().padLeft(2, '0');
     return '$m:$s';
+  }
+
+  String _folderLabel(String relativePath) {
+    final parts = relativePath
+        .split('/')
+        .where((s) => s.isNotEmpty)
+        .toList(growable: false);
+    if (parts.length < 2) return '';
+    return parts[parts.length - 2];
   }
 
   @override
@@ -843,6 +864,15 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
               ),
             ),
           ),
+          // Volume control (collapsed icon; tap to expand the slider)
+          Positioned(
+            right: 16,
+            bottom: widget.isLandscape ? 148 : 164,
+            child: _VolumeControl(
+              volume: widget.volume,
+              onChanged: widget.onVolumeChanged,
+            ),
+          ),
           // Bottom-left metadata overlay
           Positioned(
             left: 16,
@@ -852,16 +882,24 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  widget.item.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    shadows: [Shadow(blurRadius: 6, color: Colors.black)],
-                  ),
+                Builder(
+                  builder: (context) {
+                    final folder = _folderLabel(widget.item.relativePath);
+                    final label = folder.isEmpty
+                        ? widget.item.title
+                        : '[$folder] ${widget.item.title}';
+                    return Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        shadows: [Shadow(blurRadius: 6, color: Colors.black)],
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 6),
                 Wrap(
@@ -1294,6 +1332,92 @@ class _FeedProgressScrubberState extends State<_FeedProgressScrubber> {
           ),
         );
       },
+    );
+  }
+}
+
+class _VolumeControl extends StatefulWidget {
+  const _VolumeControl({
+    required this.volume,
+    required this.onChanged,
+  });
+
+  final double volume;
+  final ValueChanged<double> onChanged;
+
+  @override
+  State<_VolumeControl> createState() => _VolumeControlState();
+}
+
+class _VolumeControlState extends State<_VolumeControl> {
+  bool _expanded = false;
+
+  IconData get _icon {
+    if (widget.volume <= 0) return Icons.volume_off_rounded;
+    if (widget.volume < 50) return Icons.volume_down_rounded;
+    return Icons.volume_up_rounded;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (_expanded)
+          Container(
+            width: 200,
+            margin: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.68),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(_icon, size: 18, color: Colors.white),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Slider(
+                    value: widget.volume.clamp(0.0, 100.0).toDouble(),
+                    min: 0,
+                    max: 100,
+                    divisions: 20,
+                    onChanged: widget.onChanged,
+                    activeColor: Theme.of(context).colorScheme.primary,
+                    inactiveColor: Colors.white30,
+                  ),
+                ),
+                SizedBox(
+                  width: 30,
+                  child: Text(
+                    '${widget.volume.round()}',
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        GestureDetector(
+          onTap: () => setState(() => _expanded = !_expanded),
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.45),
+              shape: BoxShape.circle,
+              boxShadow: const [
+                Shadow(blurRadius: 6, color: Colors.black54),
+              ],
+            ),
+            child: Icon(_icon, size: 22, color: Colors.white),
+          ),
+        ),
+      ],
     );
   }
 }

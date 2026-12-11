@@ -26,6 +26,7 @@ class PlayerPoolController {
   final Set<int> _loadingIndices = {};
   List<MediaItem> _items = const [];
   int _activeIndex = -1;
+  double _volume = 100;
   bool _disposed = false;
 
   /// Number of currently bound feed slots in the sliding window (always <= 3).
@@ -34,8 +35,21 @@ class PlayerPoolController {
   /// Currently focused feed index.
   int get activeIndex => _activeIndex;
 
+  /// Current playback volume (0-100), kept across video switches.
+  double get volume => _volume;
+
   /// Returns the handle for [index] if loaded in the sliding window.
   VideoPlayerHandle? handleAt(int index) => _slots[index];
+
+  /// Updates the volume for the active player and remembers it for the next
+  /// video. Neighboring preloaded players stay muted.
+  Future<void> setVolume(double volume) async {
+    _volume = volume.clamp(0.0, 100.0).toDouble();
+    final handle = _slots[_activeIndex];
+    if (handle != null && !handle.isDisposed) {
+      await handle.setVolume(_volume);
+    }
+  }
 
   /// Replaces the backing playlist and resets playback slots.
   Future<void> setPlaylist(List<MediaItem> items, {int initialIndex = 0}) async {
@@ -83,7 +97,7 @@ class PlayerPoolController {
     // 3. Ensure active index is loaded and playing.
     final currentHandle = await _ensureLoaded(index, autoPlay: true);
     if (currentHandle != null && _activeIndex == index && !_disposed) {
-      await currentHandle.setVolume(100);
+      await currentHandle.setVolume(_volume);
       await currentHandle.play();
     }
 
@@ -130,7 +144,7 @@ class PlayerPoolController {
       }
 
       _slots[index] = handle;
-      await handle.setVolume(autoPlay ? 100 : 0);
+      await handle.setVolume(autoPlay ? _volume : 0);
       await handle.open(uri, play: autoPlay);
       if (!autoPlay) {
         await handle.pause();
