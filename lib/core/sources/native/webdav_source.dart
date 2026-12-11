@@ -54,6 +54,15 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     var raw = href.replaceAll(RegExp(r'<!\[CDATA\[|\]\]>'), '');
     final parsed = Uri.tryParse(raw);
     var path = parsed != null && parsed.path.isNotEmpty ? parsed.path : raw;
+    // Uri.path decodes %xx, but XML entities such as &amp; remain encoded in
+    // hrefs returned by some servers (e.g. Synology). Decode them here so the
+    // relative path matches the real on-disk name.
+    path = path
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&apos;', "'");
     final rootPath = _rootUri.path;
     final prefix = rootPath.endsWith('/') ? rootPath : '$rootPath/';
     if (path.startsWith(prefix)) path = path.substring(prefix.length);
@@ -92,7 +101,12 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
   Future<List<MediaItem>> scanMedia() async {
     final results = <MediaItem>[];
     final seen = <String>{};
-    await _walk('', results, seen);
+    // Track visited directories to prevent infinite recursion: WebDAV
+    // PROPFIND responses include the requested directory itself as the first
+    // <response>, so without this guard _walk() would recurse into itself
+    // forever and the scan would spin forever.
+    final visitedDirs = <String>{''};
+    await _walk('', results, seen, visitedDirs);
     return results;
   }
 
@@ -100,6 +114,7 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     String relativeDir,
     List<MediaItem> out,
     Set<String> seen,
+    Set<String> visitedDirs,
   ) async {
     final body = await _propfindBody(relativeDir, '1');
     final dirs = <String>[];
@@ -118,7 +133,12 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
         caseSensitive: false,
       ).hasMatch(block);
       if (isCollection) {
-        if (!rel.startsWith('.')) dirs.add(rel);
+        // Skip the directory itself and any directory already visited; the
+        // root PROPFIND includes its own href, which otherwise recurses forever.
+        if (rel == relativeDir) continue;
+        if (rel.startsWith('.')) continue;
+        if (!visitedDirs.add(rel)) continue;
+        dirs.add(rel);
         continue;
       }
       if (_tag(block, 'resourcetype') != null) {
@@ -147,7 +167,7 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
       );
     }
     for (final dir in dirs) {
-      await _walk(dir, out, seen);
+      await _walk(dir, out, seen, visitedDirs);
     }
   }
 

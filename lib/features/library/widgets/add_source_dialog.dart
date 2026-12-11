@@ -17,9 +17,12 @@ class AddSourceResult {
   final String password;
 }
 
-/// Dialog allowing users to add either a Local Directory or an SMB v2/v3 share.
+/// Dialog allowing users to add or edit a Local Directory / SMB / WebDAV source.
+/// When [existing] is provided the dialog pre-fills fields and keeps the id.
 class AddSourceDialog extends StatefulWidget {
-  const AddSourceDialog({super.key});
+  const AddSourceDialog({super.key, this.existing});
+
+  final SourceConfig? existing;
 
   @override
   State<AddSourceDialog> createState() => _AddSourceDialogState();
@@ -36,6 +39,33 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
   final _userCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   final _domainCtrl = TextEditingController();
+
+  bool get _isEditing => widget.existing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    if (e == null) return;
+    _type = e.type;
+    _nameCtrl.text = e.name;
+    _userCtrl.text = e.username;
+    _domainCtrl.text = e.domain;
+    switch (e.type) {
+      case MediaSourceType.local:
+        _pathCtrl.text = e.rootPath;
+        break;
+      case MediaSourceType.webdav:
+        _webdavUrlCtrl.text = e.rootPath;
+        break;
+      case MediaSourceType.smb:
+        _hostCtrl.text = e.host;
+        _portCtrl.text = e.port.toString();
+        _shareCtrl.text = e.shareName;
+        _pathCtrl.text = e.rootPath;
+        break;
+    }
+  }
 
   @override
   void dispose() {
@@ -98,7 +128,9 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
   }
 
   void _submit() {
-    final nowId = 'src_${DateTime.now().millisecondsSinceEpoch}';
+    final nowId =
+        widget.existing?.id ?? 'src_${DateTime.now().millisecondsSinceEpoch}';
+    final createdAt = widget.existing?.createdAt ?? DateTime.now();
     if (_type == MediaSourceType.local) {
       final path = _pathCtrl.text.trim();
       if (path.isEmpty) return;
@@ -110,7 +142,7 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
             name: name,
             type: MediaSourceType.local,
             rootPath: path,
-            createdAt: DateTime.now(),
+            createdAt: createdAt,
           ),
         ),
       );
@@ -130,7 +162,7 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
             type: MediaSourceType.webdav,
             rootPath: url,
             username: _userCtrl.text.trim(),
-            createdAt: DateTime.now(),
+            createdAt: createdAt,
           ),
           password: _passCtrl.text,
         ),
@@ -155,7 +187,7 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
           rootPath: _pathCtrl.text.trim(),
           username: _userCtrl.text.trim(),
           domain: _domainCtrl.text.trim(),
-          createdAt: DateTime.now(),
+          createdAt: createdAt,
         ),
         password: _passCtrl.text,
       ),
@@ -165,7 +197,7 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('添加数据源'),
+      title: Text(_isEditing ? '编辑数据源' : '添加数据源'),
       content: SingleChildScrollView(
         child: SizedBox(
           width: 420,

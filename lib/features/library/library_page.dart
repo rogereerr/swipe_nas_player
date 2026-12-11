@@ -342,6 +342,72 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     }
   }
 
+  Future<void> _editSource(SourceConfig config) async {
+    final result = await showDialog<AddSourceResult>(
+      context: context,
+      builder: (_) => AddSourceDialog(existing: config),
+    );
+    if (result == null) return;
+
+    final repo = ref.read(mediaStatsRepositoryProvider);
+    final vault = ref.read(credentialVaultProvider);
+    final registry = ref.read(mediaSourceRegistryProvider);
+
+    // Drop the cached source instance so it is rebuilt with the new config.
+    await registry.remove(config.id);
+    // Clear all items from the old config; a fresh scan repopulates them.
+    await repo.deleteSource(config.id);
+    if (config.type == MediaSourceType.smb ||
+        config.type == MediaSourceType.webdav) {
+      await vault.deleteSourcePassword(config.id);
+    }
+
+    await repo.upsertSource(result.config);
+    if (result.password.isNotEmpty) {
+      await vault.saveSourcePassword(result.config.id, result.password);
+    }
+    if (_selectedSourceId == config.id) {
+      _selectedSourceId = result.config.id;
+    }
+    await _scanSource(result.config);
+  }
+
+  Future<void> _deleteSource(SourceConfig config) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除媒体库'),
+        content: Text('确定要删除「${config.name}」吗？\n'
+            '这会移除该数据源及其在本地索引中的全部视频记录，不会删除 NAS 上的实际文件。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    final repo = ref.read(mediaStatsRepositoryProvider);
+    final vault = ref.read(credentialVaultProvider);
+    final registry = ref.read(mediaSourceRegistryProvider);
+    await registry.remove(config.id);
+    await repo.deleteSource(config.id);
+    if (config.type == MediaSourceType.smb ||
+        config.type == MediaSourceType.webdav) {
+      await vault.deleteSourcePassword(config.id);
+    }
+    if (_selectedSourceId == config.id) _selectedSourceId = null;
+    await ref.read(feedControllerProvider.notifier).reloadFromRepository();
+    await _loadData();
+    _showSnack('已删除媒体库「${config.name}」');
+  }
+
   Future<void> _addSource() async {
     final result = await showDialog<AddSourceResult>(
       context: context,
@@ -1090,10 +1156,48 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                       _selectedSourceId = s.id;
                                       _loadData();
                                     },
-                                    onDeleted: () => _scanSource(s),
+                                    onDeleted: () async {
+                                      await showModalBottomSheet(
+                                        context: context,
+                                        builder: (ctx) => SafeArea(
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              ListTile(
+                                                leading: const Icon(Icons.edit_outlined),
+                                                title: const Text('编辑配置'),
+                                                onTap: () {
+                                                  Navigator.of(ctx).pop();
+                                                  _editSource(s);
+                                                },
+                                              ),
+                                              ListTile(
+                                                leading: const Icon(Icons.refresh),
+                                                title: const Text('重新扫描'),
+                                                onTap: () {
+                                                  Navigator.of(ctx).pop();
+                                                  _scanSource(s);
+                                                },
+                                              ),
+                                              ListTile(
+                                                leading: const Icon(Icons.delete_outline,
+                                                    color: Colors.red),
+                                                title: const Text('删除媒体库',
+                                                    style:
+                                                        TextStyle(color: Colors.red)),
+                                                onTap: () {
+                                                  Navigator.of(ctx).pop();
+                                                  _deleteSource(s);
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
                                     deleteIcon:
-                                        const Icon(Icons.refresh, size: 15),
-                                    deleteButtonTooltipMessage: '重新扫描',
+                                        const Icon(Icons.more_vert, size: 15),
+                                    deleteButtonTooltipMessage: '管理媒体库',
                                   ),
                                 ),
                             ],
