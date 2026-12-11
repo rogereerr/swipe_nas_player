@@ -6,7 +6,7 @@ import 'native/local_folder_source.dart';
 import 'native/random_access_byte_source.dart';
 import 'native/smb_media_source.dart';
 import 'native/smb_stream_proxy.dart';
-import 'native/webdav_source_stub.dart';
+import 'native/webdav_source.dart';
 
 /// Native (Android / iOS / Desktop) source registry managing [MediaSource]
 /// instances and the shared singleton [SmbStreamProxy].
@@ -35,7 +35,12 @@ class MediaSourceRegistry {
           proxy: _proxy,
         );
       case MediaSourceType.webdav:
-        created = WebDavSourceStub(config);
+        final password = await vault.readSourcePassword(config.id) ?? '';
+        created = WebDavSource(
+          config: config,
+          password: password,
+          proxy: _proxy,
+        );
     }
     _instances[config.id] = created;
     return created;
@@ -47,6 +52,9 @@ class MediaSourceRegistry {
   ) async {
     final source = _instances[sourceId];
     if (source is SmbMediaSource) {
+      return source.openByteSource(relativePath);
+    }
+    if (source is WebDavSource) {
       return source.openByteSource(relativePath);
     }
     return null;
