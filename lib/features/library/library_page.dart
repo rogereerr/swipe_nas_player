@@ -12,6 +12,8 @@ import '../../core/providers/app_providers.dart';
 import '../../core/sources/media_source.dart';
 import '../../core/theme/app_themes.dart';
 import '../../core/thumbnails/local_thumbnail_image.dart';
+import '../../core/thumbnails/thumbnail_service.dart';
+import '../../core/ui/quick_snackbar.dart';
 import '../feed/feed_controller.dart';
 import 'widgets/add_source_dialog.dart';
 import 'widgets/cold_cleanup_sheet.dart';
@@ -171,26 +173,22 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       }
       await ref.read(feedControllerProvider.notifier).reloadFromRepository();
       await _loadData();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已恢复 ${targets.length} 个视频')),
-        );
-      }
+      _showSnack('已恢复 ${targets.length} 个视频');
     } finally {
       if (mounted) setState(() => _batchBusy = false);
     }
   }
 
-  void _showSnack(String text) {
+  void _showSnack(
+    String text, {
+    Duration duration = kDefaultFeedbackDuration,
+  }) {
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-        content: Text(text),
-      ),
+    showQuickFeedbackSnackBar(
+      ScaffoldMessenger.of(context),
+      message: text,
+      duration: duration,
+      maxLines: 2,
     );
   }
 
@@ -371,19 +369,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           .read(mediaStatsRepositoryProvider)
           .upsertDiscoveredItems(discovered);
       await ref.read(feedControllerProvider.notifier).reloadFromRepository();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('扫描完成：在「${config.name}」发现 ${discovered.length} 个视频'),
-          ),
-        );
-      }
+      _showSnack('扫描完成：在「${config.name}」发现 ${discovered.length} 个视频');
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('扫描失败：$e')),
-        );
-      }
+      _showSnack('扫描失败：$e');
     } finally {
       await _loadData();
     }
@@ -450,10 +438,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       await repo.removeItem(item.id);
     }
     await _loadData();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已清空 .swipe_trash，共释放 $totalRemoved 个文件')),
-    );
+    _showSnack('已清空 .swipe_trash，共释放 $totalRemoved 个文件');
   }
 
   Future<void> _restoreTrashedItem(MediaItem item) async {
@@ -683,6 +668,165 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     );
   }
 
+  Widget _buildTagFilterRow(
+    BuildContext context,
+    AppLocalizations l10n,
+    AppThemeTokens tokens,
+  ) {
+    final accent = Theme.of(context).colorScheme.primary;
+    final selectedSorted = _selectedTags.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final unselected = _availableTags
+        .where((t) => !_selectedTags.contains(t))
+        .toList(growable: false);
+    final orderedTags = [...selectedSorted, ...unselected];
+
+    return SizedBox(
+      key: const Key('library_tag_filter_row'),
+      height: 38,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+        child: Row(
+          children: [
+            InkWell(
+              key: const Key('library_tag_filter_button'),
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => _openTagFilterDropdown(context, l10n, tokens),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: _selectedTags.isNotEmpty
+                      ? accent.withValues(alpha: 0.18)
+                      : tokens.secondaryFill.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.label_outline_rounded,
+                      size: 14,
+                      color:
+                          _selectedTags.isNotEmpty ? accent : tokens.mutedText,
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      _selectedTags.isEmpty
+                          ? l10n.tagFilterLabel
+                          : '${l10n.tagFilterLabel}(${_selectedTags.length})',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: _selectedTags.isNotEmpty
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: _selectedTags.isNotEmpty
+                            ? accent
+                            : tokens.mutedText,
+                      ),
+                    ),
+                    Icon(
+                      Icons.arrow_drop_down_rounded,
+                      size: 16,
+                      color:
+                          _selectedTags.isNotEmpty ? accent : tokens.mutedText,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_selectedTags.isNotEmpty) ...[
+              const SizedBox(width: 4),
+              Tooltip(
+                message: l10n.clearTagFilter,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () {
+                    _selectedTags.clear();
+                    _tagMatchMode = TagMatchMode.any;
+                    _loadData();
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: tokens.secondaryFill.withValues(alpha: 0.72),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 14,
+                      color: tokens.mutedText,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(width: 6),
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    if (_selectedTags.length >= 2) ...[
+                      InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () {
+                          _tagMatchMode = _tagMatchMode == TagMatchMode.any
+                              ? TagMatchMode.all
+                              : TagMatchMode.any;
+                          _loadData();
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            _tagMatchMode == TagMatchMode.any
+                                ? l10n.tagMatchAny
+                                : l10n.tagMatchAll,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    for (var i = 0; i < orderedTags.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 6),
+                      _FilterPill(
+                        label: '#${orderedTags[i]}',
+                        selected: _selectedTags.contains(orderedTags[i]),
+                        onTap: () {
+                          final tag = orderedTags[i];
+                          if (_selectedTags.contains(tag)) {
+                            _selectedTags.remove(tag);
+                          } else {
+                            _selectedTags.add(tag);
+                          }
+                          _loadData();
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildBatchActionBar(
     BuildContext context,
     AppLocalizations l10n,
@@ -811,7 +955,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final tokens = AppThemeTokens.of(context);
     final accent = Theme.of(context).colorScheme.primary;
     final hasTagsBar = _availableTags.isNotEmpty || _selectedTags.isNotEmpty;
-    final bottomHeight = 44.0 + (_sources.isNotEmpty ? 38.0 : 0.0);
+    final bottomHeight = 44.0 +
+        (_sources.isNotEmpty ? 38.0 : 0.0) +
+        (hasTagsBar ? 38.0 : 0.0);
 
     return Scaffold(
       bottomNavigationBar:
@@ -877,11 +1023,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                           .read(feedControllerProvider.notifier)
                           .reloadFromRepository();
                       await _loadData();
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('本机媒体库扫描完成：发现 $count 个视频')),
-                        );
-                      }
+                      _showSnack('本机媒体库扫描完成：发现 $count 个视频');
                     },
                     icon: const Icon(Icons.perm_media_outlined),
                   ),
@@ -958,6 +1100,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                           ),
                         ),
                       SizedBox(
+                        key: const Key('library_status_filter_row'),
                         height: 44,
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(12, 4, 8, 6),
@@ -1010,64 +1153,6 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                   ),
                                 ),
                               ),
-                              if (hasTagsBar) ...[
-                                const SizedBox(width: 4),
-                                InkWell(
-                                  borderRadius: BorderRadius.circular(14),
-                                  onTap: () => _openTagFilterDropdown(
-                                    context,
-                                    l10n,
-                                    tokens,
-                                  ),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: _selectedTags.isNotEmpty
-                                          ? accent.withValues(alpha: 0.18)
-                                          : tokens.secondaryFill
-                                              .withValues(alpha: 0.72),
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.label_outline_rounded,
-                                          size: 14,
-                                          color: _selectedTags.isNotEmpty
-                                              ? accent
-                                              : tokens.mutedText,
-                                        ),
-                                        const SizedBox(width: 3),
-                                        Text(
-                                          _selectedTags.isEmpty
-                                              ? l10n.tagFilterLabel
-                                              : '${l10n.tagFilterLabel}(${_selectedTags.length})',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: _selectedTags.isNotEmpty
-                                                ? FontWeight.w600
-                                                : FontWeight.w400,
-                                            color: _selectedTags.isNotEmpty
-                                                ? accent
-                                                : tokens.mutedText,
-                                          ),
-                                        ),
-                                        Icon(
-                                          Icons.arrow_drop_down_rounded,
-                                          size: 16,
-                                          color: _selectedTags.isNotEmpty
-                                              ? accent
-                                              : tokens.mutedText,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
                               PopupMenuButton<LibrarySort>(
                                 tooltip: '排序方式',
                                 shape: RoundedRectangleBorder(
@@ -1129,6 +1214,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                           ),
                         ),
                       ),
+                      if (hasTagsBar) _buildTagFilterRow(context, l10n, tokens),
                     ],
                   ),
                 ),
@@ -1260,11 +1346,13 @@ class _MediaCard extends ConsumerStatefulWidget {
 }
 
 class _MediaCardState extends ConsumerState<_MediaCard> {
+  late final ThumbnailService _thumbnailService;
   String? _thumbPath;
 
   @override
   void initState() {
     super.initState();
+    _thumbnailService = ref.read(thumbnailServiceProvider);
     _loadThumbnail();
   }
 
@@ -1279,18 +1367,17 @@ class _MediaCardState extends ConsumerState<_MediaCard> {
 
   @override
   void dispose() {
-    ref.read(thumbnailServiceProvider).cancelPending(widget.item.id);
+    _thumbnailService.cancelPending(widget.item.id);
     super.dispose();
   }
 
   Future<void> _loadThumbnail() async {
-    final service = ref.read(thumbnailServiceProvider);
-    final cached = await service.getCachedPath(widget.item.id);
+    final cached = await _thumbnailService.getCachedPath(widget.item.id);
     if (cached != null) {
       if (mounted) setState(() => _thumbPath = cached);
       return;
     }
-    final generated = await service.requestThumbnail(
+    final generated = await _thumbnailService.requestThumbnail(
       widget.item,
       (_) => widget.resolveUri(),
     );

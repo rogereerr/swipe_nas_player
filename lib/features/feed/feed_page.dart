@@ -11,14 +11,14 @@ import '../../core/player/video_engine.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/sources/media_source.dart';
 import '../../core/sources/system_cast_bridge.dart';
+import '../../core/ui/quick_snackbar.dart';
 import 'feed_controller.dart';
 import 'playback_view_tracker.dart';
 import 'widgets/playback_options_sheet.dart';
 import 'widgets/swipe_gesture_overlay.dart';
 import 'widgets/tag_editor_sheet.dart';
 
-/// How long transient undo / feedback snackbars stay on screen.
-const Duration kQuickUndoDuration = Duration(seconds: 1);
+export '../../core/ui/quick_snackbar.dart' show kQuickUndoDuration;
 
 /// Fullscreen TikTok-style vertical swipe feed backed by [PlayerPoolController]
 /// (strictly <= 3 active player instances) and [SwipeGestureOverlay].
@@ -285,8 +285,9 @@ class _FeedPageState extends ConsumerState<FeedPage> {
       onCastTap: () async {
         final opened = await openSystemCastSettings();
         if (!mounted || opened) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('请在系统设置中打开“无线投屏 / 屏幕镜像”进行投屏')),
+        _showFeedback(
+          '请在系统设置中打开“无线投屏 / 屏幕镜像”进行投屏',
+          duration: kDefaultFeedbackDuration,
         );
       },
       onDeleteTap: () => _handleDeleteItem(item),
@@ -304,31 +305,19 @@ class _FeedPageState extends ConsumerState<FeedPage> {
         .setDisliked(item, isDisliked: nextDisliked);
     if (!mounted || !nextDisliked) return;
     final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    final controller = messenger.showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        duration: kQuickUndoDuration,
-        content: Text(l10n.markedNotInterestedSnack),
-        action: SnackBarAction(
-          label: l10n.undoAction,
-          onPressed: () {
-            unawaited(
-              ref
-                  .read(feedControllerProvider.notifier)
-                  .setDisliked(item, isDisliked: false),
-            );
-          },
-        ),
+    _showFeedback(
+      l10n.markedNotInterestedSnack,
+      action: SnackBarAction(
+        label: l10n.undoAction,
+        onPressed: () {
+          unawaited(
+            ref
+                .read(feedControllerProvider.notifier)
+                .setDisliked(item, isDisliked: false),
+          );
+        },
       ),
     );
-    // Ensure SnackBar with action also disappears cleanly after ~1s.
-    Timer(kQuickUndoDuration, () {
-      if (mounted) {
-        controller.close();
-      }
-    });
   }
 
   Future<void> _handleEditTags(MediaItem item) async {
@@ -347,17 +336,17 @@ class _FeedPageState extends ConsumerState<FeedPage> {
         .updateItemTags(item.id, updated);
   }
 
-  void _showFeedback(String message, {SnackBarAction? action}) {
+  void _showFeedback(
+    String message, {
+    SnackBarAction? action,
+    Duration duration = kQuickUndoDuration,
+  }) {
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        duration: kQuickUndoDuration,
-        content: Text(message),
-        action: action,
-      ),
+    showQuickFeedbackSnackBar(
+      ScaffoldMessenger.of(context),
+      message: message,
+      action: action,
+      duration: duration,
     );
   }
 
