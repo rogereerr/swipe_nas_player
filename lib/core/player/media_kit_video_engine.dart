@@ -101,7 +101,17 @@ class _MediaKitPlayerHandle implements VideoPlayerHandle {
   @override
   Future<void> open(Uri uri, {bool play = false}) async {
     if (_disposed) return;
-    await _player.open(Media(uri.toString()), play: play);
+    // Dart encodes Windows UNC paths as file://server/share/file, whose
+    // authority is dropped by libmpv. Hand the original UNC path to media_kit
+    // instead so SMB shares added as "local folder" remain playable.
+    final Media media;
+    if (uri.scheme == 'file' && uri.host.isNotEmpty) {
+      final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+      media = Media(r'\\' + uri.host + r'\' + segments.join(r'\'));
+    } else {
+      media = Media(uri.toString());
+    }
+    await _player.open(media, play: play);
   }
 
   @override
