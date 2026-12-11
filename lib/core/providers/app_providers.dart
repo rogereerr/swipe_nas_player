@@ -29,6 +29,7 @@ class AppPreferences {
     this.biometricEnabled = false,
     this.themePreset = AppThemePreset.iosDark,
     this.localeCode = 'system',
+    this.autoPlayNext = false,
     this.llmConfig = const LocalLlmConfig(),
   });
 
@@ -39,6 +40,9 @@ class AppPreferences {
   final bool biometricEnabled;
   final AppThemePreset themePreset;
   final String localeCode;
+
+  /// When `true`, the feed advances to the next video after one finishes.
+  final bool autoPlayNext;
   final LocalLlmConfig llmConfig;
 
   AppPreferences copyWith({
@@ -49,6 +53,7 @@ class AppPreferences {
     bool? biometricEnabled,
     AppThemePreset? themePreset,
     String? localeCode,
+    bool? autoPlayNext,
     LocalLlmConfig? llmConfig,
   }) {
     return AppPreferences(
@@ -60,6 +65,7 @@ class AppPreferences {
       biometricEnabled: biometricEnabled ?? this.biometricEnabled,
       themePreset: themePreset ?? this.themePreset,
       localeCode: localeCode ?? this.localeCode,
+      autoPlayNext: autoPlayNext ?? this.autoPlayNext,
       llmConfig: llmConfig ?? this.llmConfig,
     );
   }
@@ -82,6 +88,10 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
       final vault = ref.read(credentialVaultProvider);
       final savedTheme = await vault.readAppPref('theme_preset');
       final savedLocale = await vault.readAppPref('locale_code');
+      final savedAutoPlay = await vault.readAppPref('auto_play_next');
+      if (savedAutoPlay != null) {
+        state = state.copyWith(autoPlayNext: savedAutoPlay == 'true');
+      }
       AppThemePreset? parsedTheme;
       if (savedTheme != null) {
         parsedTheme = AppThemePreset.values
@@ -131,6 +141,11 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
   void setThemePreset(AppThemePreset preset) {
     state = state.copyWith(themePreset: preset);
     unawaited(_savePref('theme_preset', preset.name));
+  }
+
+  void setAutoPlayNext(bool enabled) {
+    state = state.copyWith(autoPlayNext: enabled);
+    unawaited(_savePref('auto_play_next', enabled.toString()));
   }
 
   void setLocaleCode(String localeCode) {

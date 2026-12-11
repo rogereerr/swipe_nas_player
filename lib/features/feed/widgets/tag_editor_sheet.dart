@@ -314,40 +314,48 @@ class _TagEditorSheetContentState extends State<_TagEditorSheetContent> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final tag in knownTags)
-                      FilterChip(
-                        label: Text(
-                          '#$tag',
-                          style: TextStyle(
-                            color: _containsTag(tag)
-                                ? accentLabel
-                                : (isDark ? Colors.white70 : colorScheme.onSurface),
-                            fontSize: 13,
-                            fontWeight: _containsTag(tag)
-                                ? FontWeight.w600
-                                : FontWeight.w500,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 170),
+                  child: SingleChildScrollView(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final tag in knownTags)
+                          FilterChip(
+                            label: Text(
+                              '#$tag',
+                              style: TextStyle(
+                                color: _containsTag(tag)
+                                    ? accentLabel
+                                    : (isDark
+                                        ? Colors.white70
+                                        : colorScheme.onSurface),
+                                fontSize: 13,
+                                fontWeight: _containsTag(tag)
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                            selected: _containsTag(tag),
+                            showCheckmark: false,
+                            backgroundColor: cardBg,
+                            selectedColor: accent.withValues(alpha: 0.2),
+                            side: BorderSide(
+                              color: _containsTag(tag)
+                                  ? accent
+                                  : (isDark
+                                      ? Colors.white12
+                                      : colorScheme.outlineVariant),
+                            ),
+                            onSelected: (_) => _toggleKnownTag(tag),
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
                           ),
-                        ),
-                        selected: _containsTag(tag),
-                        showCheckmark: false,
-                        backgroundColor: cardBg,
-                        selectedColor: accent.withValues(alpha: 0.2),
-                        side: BorderSide(
-                          color: _containsTag(tag)
-                              ? accent
-                              : (isDark
-                                  ? Colors.white12
-                                  : colorScheme.outlineVariant),
-                        ),
-                        onSelected: (_) => _toggleKnownTag(tag),
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        visualDensity: VisualDensity.compact,
-                      ),
-                  ],
+                      ],
+                    ),
+                  ),
                 ),
               ],
               const SizedBox(height: 18),

@@ -1,6 +1,7 @@
 package dev.openswipe.swipe_nas_player
 
 import android.Manifest
+import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -8,6 +9,7 @@ import android.media.MediaMetadataRetriever
 import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
@@ -25,8 +27,10 @@ class MainActivity : FlutterFragmentActivity() {
     private val privacyChannel = "dev.openswipe.swipe_nas_player/privacy"
     private val localMediaChannel = "dev.openswipe.swipe_nas_player/local_media"
     private val videoPermissionRequestCode = 4102
+    private val trashRequestCode = 4103
 
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingTrashResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -78,9 +82,147 @@ class MainActivity : FlutterFragmentActivity() {
                         val opened = openSystemCastSettings()
                         result.success(opened)
                     }
+                    "trashMediaItems" -> {
+                        val paths = call.argument<List<String>>("paths") ?: emptyList()
+                        val trash = call.argument<Boolean>("trash") ?: true
+                        handleMediaStoreRequest(paths, isDelete = false, trash = trash, result = result)
+                    }
+                    "deleteMediaItems" -> {
+                        val paths = call.argument<List<String>>("paths") ?: emptyList()
+                        handleMediaStoreRequest(paths, isDelete = true, trash = false, result = result)
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /**
+     * Moves media files into/out of the system recycle bin (`createTrashRequest`)
+     * or permanently deletes them (`createDeleteRequest`) on Android 11+.
+     *
+     * Resolves `true` if user confirmed, `false` if user cancelled, and `null`
+     * when OS < Android 11 or no MediaStore rows match (so callers can fall back).
+     */
+    private fun handleMediaStoreRequest(
+        paths: List<String>,
+        isDelete: Boolean,
+        trash: Boolean,
+        result: MethodChannel.Result
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || paths.isEmpty()) {
+            result.success(null)
+            return
+        }
+        if (pendingTrashResult != null) {
+            result.error("busy", "Another MediaStore request is in progress", null)
+            return
+        }
+        Thread {
+            try {
+                val includeTrashed = isDelete || !trash
+                val uris = resolveMediaStoreUris(paths, includeTrashed = includeTrashed)
+                runOnUiThread {
+                    if (uris.isEmpty()) {
+                        result.success(null)
+                        return@runOnUiThread
+                    }
+                    try {
+                        val pending = if (isDelete) {
+                            MediaStore.createDeleteRequest(contentResolver, uris)
+                        } else {
+                            MediaStore.createTrashRequest(contentResolver, uris, trash)
+                        }
+                        pendingTrashResult = result
+                        startIntentSenderForResult(
+                            pending.intentSender,
+                            trashRequestCode,
+                            null, 0, 0, 0
+                        )
+                    } catch (e: Exception) {
+                        pendingTrashResult = null
+                        result.error("mediastore_request_error", e.message, null)
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("mediastore_request_error", e.message, null) }
+            }
+        }.start()
+    }
+
+    private fun resolveMediaStoreUris(paths: List<String>, includeTrashed: Boolean): List<Uri> {
+        val uris = ArrayList<Uri>()
+        val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        for (path in paths) {
+            if (path.startsWith("content://")) {
+                uris.add(Uri.parse(path))
+                continue
+            }
+            var matched: Uri? = null
+            val args = Bundle().apply {
+                putString(
+                    android.content.ContentResolver.QUERY_ARG_SQL_SELECTION,
+                    "${MediaStore.Video.Media.DATA} = ?"
+                )
+                putStringArray(
+                    android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                    arrayOf(path)
+                )
+                if (includeTrashed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+                }
+            }
+            contentResolver.query(
+                collection,
+                arrayOf(MediaStore.Video.Media._ID),
+                args,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    matched = ContentUris.withAppendedId(collection, cursor.getLong(0))
+                }
+            }
+            // Trashed MediaStore items are renamed on disk to `.trashed-<ts>-<name>`,
+            // so fall back to matching IS_TRASHED=1 by filename when restoring/deleting.
+            if (matched == null && includeTrashed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val baseName = File(path).name
+                if (baseName.isNotEmpty()) {
+                    val trashedArgs = Bundle().apply {
+                        putString(
+                            android.content.ContentResolver.QUERY_ARG_SQL_SELECTION,
+                            "${MediaStore.MediaColumns.IS_TRASHED} = 1 AND ${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?"
+                        )
+                        putStringArray(
+                            android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                            arrayOf("%$baseName")
+                        )
+                        putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+                    }
+                    contentResolver.query(
+                        collection,
+                        arrayOf(MediaStore.Video.Media._ID),
+                        trashedArgs,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            matched = ContentUris.withAppendedId(collection, cursor.getLong(0))
+                        }
+                    }
+                }
+            }
+            if (matched != null) {
+                uris.add(matched!!)
+            }
+        }
+        return uris
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == trashRequestCode) {
+            val pending = pendingTrashResult
+            pendingTrashResult = null
+            pending?.success(resultCode == android.app.Activity.RESULT_OK)
+        }
     }
 
     private fun openSystemCastSettings(): Boolean {
@@ -103,10 +245,15 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun extractLocalThumbnail(videoPath: String, outputPath: String): Boolean {
         if (videoPath.isEmpty() || outputPath.isEmpty()) return false
+        var effectivePath = videoPath
+        if (!videoPath.startsWith("content://") && !File(videoPath).exists()) {
+            effectivePath = resolveMediaStoreUris(listOf(videoPath), includeTrashed = true)
+                .firstOrNull()?.toString() ?: videoPath
+        }
         var bitmap: Bitmap? = null
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !videoPath.startsWith("content://")) {
-                val file = File(videoPath)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !effectivePath.startsWith("content://")) {
+                val file = File(effectivePath)
                 if (file.exists()) {
                     try {
                         bitmap = ThumbnailUtils.createVideoThumbnail(file, Size(400, 560), null)
@@ -119,10 +266,10 @@ class MainActivity : FlutterFragmentActivity() {
             if (bitmap == null) {
                 val retriever = MediaMetadataRetriever()
                 try {
-                    if (videoPath.startsWith("content://")) {
-                        retriever.setDataSource(this, Uri.parse(videoPath))
+                    if (effectivePath.startsWith("content://")) {
+                        retriever.setDataSource(this, Uri.parse(effectivePath))
                     } else {
-                        retriever.setDataSource(videoPath)
+                        retriever.setDataSource(effectivePath)
                     }
                     bitmap = retriever.getFrameAtTime(
                         1_000_000L,

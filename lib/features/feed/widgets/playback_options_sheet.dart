@@ -18,6 +18,8 @@ Future<void> showPlaybackOptionsSheet({
   required ValueChanged<bool> onToggleAudioOnly,
   required bool isClearScreen,
   required ValueChanged<bool> onToggleClearScreen,
+  required bool isAutoPlayNext,
+  required ValueChanged<bool> onToggleAutoPlayNext,
   required VoidCallback onCastTap,
   required VoidCallback onDeleteTap,
   required bool isDisliked,
@@ -34,6 +36,7 @@ Future<void> showPlaybackOptionsSheet({
       var selectedMode = currentMode;
       var audioOnly = isAudioOnly;
       var clearScreen = isClearScreen;
+      var autoPlay = isAutoPlayNext;
 
       return StatefulBuilder(
         builder: (context, setModalState) {
@@ -97,7 +100,7 @@ Future<void> showPlaybackOptionsSheet({
                         _SheetActionRow(
                           icon: Icons.delete_outline_rounded,
                           iconColor: Colors.orangeAccent,
-                          title: '清理 / 移至待清理箱',
+                          title: l10n.cleanupToTrash,
                           onTap: () {
                             Navigator.of(sheetContext).pop();
                             onDeleteTap();
@@ -214,6 +217,18 @@ Future<void> showPlaybackOptionsSheet({
                           ),
                         ),
                         const Divider(height: 1, color: Colors.white12),
+                        // Auto-play next video toggle
+                        _SheetSwitchRow(
+                          icon: Icons.skip_next_rounded,
+                          title: l10n.autoPlayNext,
+                          subtitle: l10n.autoPlayNextHint,
+                          value: autoPlay,
+                          onChanged: (v) {
+                            setModalState(() => autoPlay = v);
+                            onToggleAutoPlayNext(v);
+                          },
+                        ),
+                        const Divider(height: 1, color: Colors.white12),
                         // System wireless cast
                         _SheetActionRow(
                           icon: Icons.cast_rounded,
@@ -263,6 +278,68 @@ Future<void> showPlaybackOptionsSheet({
       );
     },
   );
+}
+
+class _SheetSwitchRow extends StatelessWidget {
+  const _SheetSwitchRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              color: value ? const Color(0xFF00E5D4) : Colors.white,
+              size: 21,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            Switch(
+              value: value,
+              activeThumbColor: Colors.white,
+              activeTrackColor: const Color(0xFF00C2B3),
+              onChanged: onChanged,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _SheetOptionPill extends StatelessWidget {

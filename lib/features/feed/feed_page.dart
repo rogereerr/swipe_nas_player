@@ -9,12 +9,16 @@ import '../../core/models/media_item.dart';
 import '../../core/player/player_pool_controller.dart';
 import '../../core/player/video_engine.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/sources/media_source.dart';
 import '../../core/sources/system_cast_bridge.dart';
 import 'feed_controller.dart';
 import 'playback_view_tracker.dart';
 import 'widgets/playback_options_sheet.dart';
 import 'widgets/swipe_gesture_overlay.dart';
 import 'widgets/tag_editor_sheet.dart';
+
+/// How long transient undo / feedback snackbars stay on screen.
+const Duration kQuickUndoDuration = Duration(seconds: 1);
 
 /// Fullscreen TikTok-style vertical swipe feed backed by [PlayerPoolController]
 /// (strictly <= 3 active player instances) and [SwipeGestureOverlay].
@@ -170,9 +174,9 @@ class _FeedPageState extends ConsumerState<FeedPage> {
 
     if (handle != null) {
       _completedSub = handle.completedStream.listen((completed) {
-        if (completed) {
-          _viewTracker.onLoopRestarted();
-        }
+        if (!completed) return;
+        _viewTracker.onLoopRestarted();
+        _maybeAutoAdvance();
       });
     }
 
@@ -209,6 +213,29 @@ class _FeedPageState extends ConsumerState<FeedPage> {
         );
       }
     });
+  }
+
+  /// Auto-play: once the current video finishes, slide to the next one (wrapping
+  /// to the first after the last). Skipped for single-loop mode, which is meant
+  /// to repeat the same video.
+  void _maybeAutoAdvance() {
+    if (!mounted) return;
+    if (!ref.read(appPreferencesProvider).autoPlayNext) return;
+    final state = ref.read(feedControllerProvider);
+    if (state.playbackMode == FeedPlaybackMode.singleLoop) return;
+    if (state.items.length < 2 || !_pageController.hasClients) return;
+    final next = state.currentIndex + 1;
+    if (next >= state.items.length) {
+      _pageController.jumpToPage(0);
+      unawaited(_onPageChanged(0));
+    } else {
+      unawaited(
+        _pageController.nextPage(
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
   }
 
   Future<void> _onPageChanged(int index) async {
@@ -251,6 +278,10 @@ class _FeedPageState extends ConsumerState<FeedPage> {
       },
       isClearScreen: _clearScreenMode,
       onToggleClearScreen: _setClearScreen,
+      isAutoPlayNext: ref.read(appPreferencesProvider).autoPlayNext,
+      onToggleAutoPlayNext: (enabled) => ref
+          .read(appPreferencesProvider.notifier)
+          .setAutoPlayNext(enabled),
       onCastTap: () async {
         final opened = await openSystemCastSettings();
         if (!mounted || opened) return;
@@ -275,9 +306,10 @@ class _FeedPageState extends ConsumerState<FeedPage> {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
+    final controller = messenger.showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
+        duration: kQuickUndoDuration,
         content: Text(l10n.markedNotInterestedSnack),
         action: SnackBarAction(
           label: l10n.undoAction,
@@ -291,6 +323,12 @@ class _FeedPageState extends ConsumerState<FeedPage> {
         ),
       ),
     );
+    // Ensure SnackBar with action also disappears cleanly after ~1s.
+    Timer(kQuickUndoDuration, () {
+      if (mounted) {
+        controller.close();
+      }
+    });
   }
 
   Future<void> _handleEditTags(MediaItem item) async {
@@ -309,10 +347,25 @@ class _FeedPageState extends ConsumerState<FeedPage> {
         .updateItemTags(item.id, updated);
   }
 
+  void _showFeedback(String message, {SnackBarAction? action}) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        duration: kQuickUndoDuration,
+        content: Text(message),
+        action: action,
+      ),
+    );
+  }
+
   Future<void> _handleDeleteItem(MediaItem item) async {
     final prefs = ref.read(appPreferencesProvider);
     final repo = ref.read(mediaStatsRepositoryProvider);
     final registry = ref.read(mediaSourceRegistryProvider);
+    final feed = ref.read(feedControllerProvider.notifier);
     final sources = await repo.getSources();
     final config = sources.where((s) => s.id == item.sourceId).firstOrNull;
 
@@ -337,35 +390,51 @@ class _FeedPageState extends ConsumerState<FeedPage> {
         ),
       );
       if (confirmed != true) return;
-      if (config != null) {
-        final source = await registry.getOrCreate(config);
-        await source.deletePermanently(item);
+      try {
+        if (config != null) {
+          final source = await registry.getOrCreate(config);
+          final removed = await source.deletePermanently(item);
+          if (!removed) {
+            _showFeedback('删除失败：文件不存在或没有权限');
+            return;
+          }
+        }
+        await repo.removeItem(item.id);
+        feed.removeFromFeed(item.id);
+        _showFeedback('已彻底删除：${item.title}');
+      } catch (e) {
+        _showFeedback('删除失败：$e');
       }
-      await repo.removeItem(item.id);
-      ref.read(feedControllerProvider.notifier).removeFromFeed(item.id);
       return;
     }
 
-    // Default safe mode: move into `.swipe_trash` with undo snackbar.
+    // Default safe mode: move into the recycle bin, never silently.
     var trashedUri = item.uri;
-    if (config != null) {
-      final source = await registry.getOrCreate(config);
-      trashedUri = await source.moveToTrash(item);
+    try {
+      if (config != null) {
+        final source = await registry.getOrCreate(config);
+        trashedUri = await source.moveToTrash(item);
+      }
+    } on MediaTrashCancelledException {
+      _showFeedback('已取消清理，视频未被移动');
+      return;
+    } catch (e) {
+      _showFeedback('清理失败：$e');
+      return;
     }
     await repo.setTrashed(
       itemId: item.id,
       isTrashed: true,
       trashedUri: trashedUri,
     );
-    ref.read(feedControllerProvider.notifier).removeFromFeed(item.id);
+    feed.removeFromFeed(item.id);
 
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('已移入 .swipe_trash 待清理箱：${item.title}'),
-        action: SnackBarAction(
-          label: '撤销',
-          onPressed: () async {
+    _showFeedback(
+      '已移入待清理箱：${item.title}',
+      action: SnackBarAction(
+        label: '撤销',
+        onPressed: () async {
+          try {
             var restoredUri = item.uri;
             if (config != null) {
               final source = await registry.getOrCreate(config);
@@ -378,11 +447,13 @@ class _FeedPageState extends ConsumerState<FeedPage> {
               isTrashed: false,
               trashedUri: restoredUri,
             );
-            await ref
-                .read(feedControllerProvider.notifier)
-                .reloadFromRepository(focusItemId: item.id);
-          },
-        ),
+            await feed.reloadFromRepository(focusItemId: item.id);
+          } on MediaTrashCancelledException {
+            // User dismissed the system dialog; keep it in the trash bin.
+          } catch (e) {
+            _showFeedback('撤销失败：$e');
+          }
+        },
       ),
     );
   }

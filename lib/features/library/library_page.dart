@@ -9,6 +9,7 @@ import '../../core/layout/responsive_layout.dart';
 import '../../core/models/media_item.dart';
 import '../../core/models/source_config.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/sources/media_source.dart';
 import '../../core/theme/app_themes.dart';
 import '../../core/thumbnails/local_thumbnail_image.dart';
 import '../feed/feed_controller.dart';
@@ -180,6 +181,27 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     }
   }
 
+  void _showSnack(String text) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+        content: Text(text),
+      ),
+    );
+  }
+
+  Map<String, List<MediaItem>> _groupBySource(List<MediaItem> items) {
+    final grouped = <String, List<MediaItem>>{};
+    for (final item in items) {
+      grouped.putIfAbsent(item.sourceId, () => []).add(item);
+    }
+    return grouped;
+  }
+
   Future<void> _batchRestoreTrashed() async {
     final targets = _selectedItems;
     if (targets.isEmpty || _batchBusy) return;
@@ -187,18 +209,26 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     try {
       final repo = ref.read(mediaStatsRepositoryProvider);
       final registry = ref.read(mediaSourceRegistryProvider);
-      for (final item in targets) {
-        final cfg = _sources.where((s) => s.id == item.sourceId).firstOrNull;
-        var restoredUri = item.uri;
+      var restoredCount = 0;
+      for (final entry in _groupBySource(targets).entries) {
+        final cfg = _sources.where((s) => s.id == entry.key).firstOrNull;
+        Map<String, String> restoredMap = {
+          for (final item in entry.value) item.id: item.uri,
+        };
         if (cfg != null) {
           final src = await registry.getOrCreate(cfg);
-          restoredUri = await src.restoreFromTrash(item);
+          restoredMap = await src.restoreManyFromTrash(entry.value);
         }
-        await repo.setTrashed(
-          itemId: item.id,
-          isTrashed: false,
-          trashedUri: restoredUri,
-        );
+        for (final item in entry.value) {
+          final nextUri = restoredMap[item.id];
+          if (nextUri == null) continue;
+          await repo.setTrashed(
+            itemId: item.id,
+            isTrashed: false,
+            trashedUri: nextUri,
+          );
+          restoredCount++;
+        }
       }
       if (mounted) {
         setState(() {
@@ -208,11 +238,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       }
       await ref.read(feedControllerProvider.notifier).reloadFromRepository();
       await _loadData();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已从待清理箱恢复 ${targets.length} 个视频')),
-        );
-      }
+      _showSnack('已从待清理箱恢复 $restoredCount 个视频');
+    } on MediaTrashCancelledException {
+      _showSnack('已取消恢复');
+    } catch (e) {
+      _showSnack('恢复失败：$e');
     } finally {
       if (mounted) setState(() => _batchBusy = false);
     }
@@ -260,27 +290,38 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       final repo = ref.read(mediaStatsRepositoryProvider);
       final registry = ref.read(mediaSourceRegistryProvider);
       var processed = 0;
-      for (final item in targets) {
-        final cfg = _sources.where((s) => s.id == item.sourceId).firstOrNull;
+
+      for (final entry in _groupBySource(targets).entries) {
+        final cfg = _sources.where((s) => s.id == entry.key).firstOrNull;
         if (permanent) {
+          Set<String> removedIds = {for (final item in entry.value) item.id};
           if (cfg != null) {
             final src = await registry.getOrCreate(cfg);
-            await src.deletePermanently(item);
+            removedIds = await src.deleteManyPermanently(entry.value);
           }
-          await repo.removeItem(item.id);
+          for (final id in removedIds) {
+            await repo.removeItem(id);
+            processed++;
+          }
         } else {
-          var trashedUri = item.uri;
+          Map<String, String> movedMap = {
+            for (final item in entry.value) item.id: item.uri,
+          };
           if (cfg != null) {
             final src = await registry.getOrCreate(cfg);
-            trashedUri = await src.moveToTrash(item);
+            movedMap = await src.moveManyToTrash(entry.value);
           }
-          await repo.setTrashed(
-            itemId: item.id,
-            isTrashed: true,
-            trashedUri: trashedUri,
-          );
+          for (final item in entry.value) {
+            final trashedUri = movedMap[item.id];
+            if (trashedUri == null) continue;
+            await repo.setTrashed(
+              itemId: item.id,
+              isTrashed: true,
+              trashedUri: trashedUri,
+            );
+            processed++;
+          }
         }
-        processed++;
       }
 
       if (mounted) {
@@ -291,17 +332,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       }
       await ref.read(feedControllerProvider.notifier).reloadFromRepository();
       await _loadData();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              permanent
-                  ? '已永久删除 $processed 个视频'
-                  : '已移入 .swipe_trash：$processed 个视频',
-            ),
-          ),
-        );
-      }
+      _showSnack(
+        permanent ? '已永久删除 $processed 个视频' : '已移入待清理箱：$processed 个视频',
+      );
+    } on MediaTrashCancelledException {
+      _showSnack('已取消清理');
+    } catch (e) {
+      _showSnack('操作失败：$e');
     } finally {
       if (mounted) setState(() => _batchBusy = false);
     }
@@ -365,24 +402,35 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         coldItems: coldItems,
         onMoveSelectedToTrash: (selected) async {
           final registry = ref.read(mediaSourceRegistryProvider);
-          for (final item in selected) {
-            final cfg =
-                _sources.where((s) => s.id == item.sourceId).firstOrNull;
-            var trashedUri = item.uri;
-            if (cfg != null) {
-              final src = await registry.getOrCreate(cfg);
-              trashedUri = await src.moveToTrash(item);
+          try {
+            for (final entry in _groupBySource(selected).entries) {
+              final cfg = _sources.where((s) => s.id == entry.key).firstOrNull;
+              Map<String, String> movedMap = {
+                for (final item in entry.value) item.id: item.uri,
+              };
+              if (cfg != null) {
+                final src = await registry.getOrCreate(cfg);
+                movedMap = await src.moveManyToTrash(entry.value);
+              }
+              for (final item in entry.value) {
+                final trashedUri = movedMap[item.id];
+                if (trashedUri == null) continue;
+                await repo.setTrashed(
+                  itemId: item.id,
+                  isTrashed: true,
+                  trashedUri: trashedUri,
+                );
+              }
             }
-            await repo.setTrashed(
-              itemId: item.id,
-              isTrashed: true,
-              trashedUri: trashedUri,
-            );
+            await ref
+                .read(feedControllerProvider.notifier)
+                .reloadFromRepository();
+            await _loadData();
+          } on MediaTrashCancelledException {
+            _showSnack('已取消清理');
+          } catch (e) {
+            _showSnack('清理失败：$e');
           }
-          await ref
-              .read(feedControllerProvider.notifier)
-              .reloadFromRepository();
-          await _loadData();
         },
         onEmptyAllTrash: _emptyAllTrash,
       ),
@@ -411,18 +459,25 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   Future<void> _restoreTrashedItem(MediaItem item) async {
     final repo = ref.read(mediaStatsRepositoryProvider);
     final cfg = _sources.where((s) => s.id == item.sourceId).firstOrNull;
-    var restoredUri = item.uri;
-    if (cfg != null) {
-      final src = await ref.read(mediaSourceRegistryProvider).getOrCreate(cfg);
-      restoredUri = await src.restoreFromTrash(item);
+    try {
+      var restoredUri = item.uri;
+      if (cfg != null) {
+        final src = await ref.read(mediaSourceRegistryProvider).getOrCreate(cfg);
+        restoredUri = await src.restoreFromTrash(item);
+      }
+      await repo.setTrashed(
+        itemId: item.id,
+        isTrashed: false,
+        trashedUri: restoredUri,
+      );
+      await ref.read(feedControllerProvider.notifier).reloadFromRepository();
+      await _loadData();
+      _showSnack('已恢复：${item.title}');
+    } on MediaTrashCancelledException {
+      _showSnack('已取消恢复');
+    } catch (e) {
+      _showSnack('恢复失败：$e');
     }
-    await repo.setTrashed(
-      itemId: item.id,
-      isTrashed: false,
-      trashedUri: restoredUri,
-    );
-    await ref.read(feedControllerProvider.notifier).reloadFromRepository();
-    await _loadData();
   }
 
   Future<Uri?> _resolveThumbUri(MediaItem item) async {
@@ -486,121 +541,145 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     return '暂无视频，点击右上角 + 添加本地文件夹或 SMB 共享';
   }
 
-  Widget _buildTagFilterBar(
+  Future<void> _openTagFilterDropdown(
     BuildContext context,
     AppLocalizations l10n,
     AppThemeTokens tokens,
-  ) {
-    final scheme = Theme.of(context).colorScheme;
+  ) async {
     final allTags = <String>{..._availableTags, ..._selectedTags}.toList();
+    if (allTags.isEmpty) return;
 
-    return SizedBox(
-      height: 38,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        children: [
-          if (_selectedTags.length >= 2)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () {
-                    _tagMatchMode = _tagMatchMode == TagMatchMode.any
-                        ? TagMatchMode.all
-                        : TagMatchMode.any;
-                    _loadData();
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) {
+        var searchQuery = '';
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final scheme = Theme.of(ctx).colorScheme;
+            final q = searchQuery.trim().toLowerCase();
+            final visibleTags = q.isEmpty
+                ? allTags
+                : allTags
+                    .where((t) => t.toLowerCase().contains(q))
+                    .toList(growable: false);
+
+            return ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.65,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 38,
+                    height: 4,
                     decoration: BoxDecoration(
-                      color: scheme.tertiary.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: scheme.tertiary.withValues(alpha: 0.4),
-                        width: 0.8,
-                      ),
-                    ),
-                    child: Text(
-                      _tagMatchMode == TagMatchMode.any
-                          ? l10n.tagMatchAny
-                          : l10n.tagMatchAll,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: scheme.tertiary,
-                      ),
+                      color: tokens.hairlineSeparator,
+                      borderRadius: BorderRadius.circular(2),
                     ),
                   ),
-                ),
-              ),
-            ),
-          if (_selectedTags.isNotEmpty)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () {
-                    _selectedTags.clear();
-                    _tagMatchMode = TagMatchMode.any;
-                    _loadData();
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: tokens.secondaryFill,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
                     child: Row(
-                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          Icons.close_rounded,
-                          size: 13,
-                          color: tokens.mutedText,
+                          Icons.label_outline_rounded,
+                          size: 20,
+                          color: scheme.primary,
                         ),
-                        const SizedBox(width: 2),
-                        Text(
-                          l10n.clearTagFilter,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: tokens.mutedText,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            l10n.tagFilterLabel,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
+                        ),
+                        if (_selectedTags.length >= 2)
+                          TextButton(
+                            onPressed: () {
+                              setModalState(() {
+                                _tagMatchMode = _tagMatchMode == TagMatchMode.any
+                                    ? TagMatchMode.all
+                                    : TagMatchMode.any;
+                              });
+                              _loadData();
+                            },
+                            child: Text(
+                              _tagMatchMode == TagMatchMode.any
+                                  ? l10n.tagMatchAny
+                                  : l10n.tagMatchAll,
+                            ),
+                          ),
+                        if (_selectedTags.isNotEmpty)
+                          TextButton(
+                            onPressed: () {
+                              setModalState(() {
+                                _selectedTags.clear();
+                                _tagMatchMode = TagMatchMode.any;
+                              });
+                              _loadData();
+                            },
+                            child: Text(l10n.clearTagFilter),
+                          ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => Navigator.of(sheetCtx).pop(),
+                          icon: const Icon(Icons.close_rounded),
                         ),
                       ],
                     ),
                   ),
-                ),
+                  if (allTags.length >= 6)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: TextField(
+                        onChanged: (v) => setModalState(() => searchQuery = v),
+                        decoration: InputDecoration(
+                          hintText: l10n.searchLibraryHint,
+                          prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                        ),
+                      ),
+                    ),
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+                      itemCount: visibleTags.length,
+                      separatorBuilder: (_, _) => const Divider(indent: 16),
+                      itemBuilder: (_, idx) {
+                        final tag = visibleTags[idx];
+                        final checked = _selectedTags.contains(tag);
+                        return CheckboxListTile(
+                          value: checked,
+                          dense: true,
+                          controlAffinity: ListTileControlAffinity.trailing,
+                          title: Text('#$tag'),
+                          onChanged: (_) {
+                            setModalState(() {
+                              if (checked) {
+                                _selectedTags.remove(tag);
+                              } else {
+                                _selectedTags.add(tag);
+                              }
+                            });
+                            _loadData();
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ),
-            ),
-          for (final tag in allTags)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: _FilterPill(
-                  label: '#$tag',
-                  selected: _selectedTags.contains(tag),
-                  onTap: () {
-                    if (_selectedTags.contains(tag)) {
-                      _selectedTags.remove(tag);
-                    } else {
-                      _selectedTags.add(tag);
-                    }
-                    _loadData();
-                  },
-                ),
-              ),
-            ),
-        ],
-      ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -732,9 +811,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final tokens = AppThemeTokens.of(context);
     final accent = Theme.of(context).colorScheme.primary;
     final hasTagsBar = _availableTags.isNotEmpty || _selectedTags.isNotEmpty;
-    final bottomHeight = 44.0 +
-        (_sources.isNotEmpty ? 38.0 : 0.0) +
-        (hasTagsBar ? 38.0 : 0.0);
+    final bottomHeight = 44.0 + (_sources.isNotEmpty ? 38.0 : 0.0);
 
     return Scaffold(
       bottomNavigationBar:
@@ -933,6 +1010,64 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                   ),
                                 ),
                               ),
+                              if (hasTagsBar) ...[
+                                const SizedBox(width: 4),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () => _openTagFilterDropdown(
+                                    context,
+                                    l10n,
+                                    tokens,
+                                  ),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: _selectedTags.isNotEmpty
+                                          ? accent.withValues(alpha: 0.18)
+                                          : tokens.secondaryFill
+                                              .withValues(alpha: 0.72),
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.label_outline_rounded,
+                                          size: 14,
+                                          color: _selectedTags.isNotEmpty
+                                              ? accent
+                                              : tokens.mutedText,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          _selectedTags.isEmpty
+                                              ? l10n.tagFilterLabel
+                                              : '${l10n.tagFilterLabel}(${_selectedTags.length})',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: _selectedTags.isNotEmpty
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                            color: _selectedTags.isNotEmpty
+                                                ? accent
+                                                : tokens.mutedText,
+                                          ),
+                                        ),
+                                        Icon(
+                                          Icons.arrow_drop_down_rounded,
+                                          size: 16,
+                                          color: _selectedTags.isNotEmpty
+                                              ? accent
+                                              : tokens.mutedText,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
                               PopupMenuButton<LibrarySort>(
                                 tooltip: '排序方式',
                                 shape: RoundedRectangleBorder(
@@ -994,7 +1129,6 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                           ),
                         ),
                       ),
-                      if (hasTagsBar) _buildTagFilterBar(context, l10n, tokens),
                     ],
                   ),
                 ),

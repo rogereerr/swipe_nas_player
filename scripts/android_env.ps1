@@ -34,7 +34,9 @@ if ($proxyUrl) {
       "systemProp.http.proxyPort=$($uri.Port)"
       "systemProp.https.proxyHost=$($uri.Host)"
       "systemProp.https.proxyPort=$($uri.Port)"
-      "org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m"
+      "org.gradle.jvmargs=-Xmx896m -XX:MaxMetaspaceSize=256m -XX:ReservedCodeCacheSize=96m"
+      "kotlin.daemon.jvm.options=-Xmx384m"
+      "org.gradle.workers.max=2"
     ) | Set-Content -Path $gradleProps -Encoding ASCII
   } catch {}
 }

@@ -3,7 +3,7 @@ import '../../models/source_config.dart';
 import '../media_source.dart';
 
 /// Reserved v1.1 WebDAV media source stub.
-class WebDavSourceStub implements MediaSource {
+class WebDavSourceStub with SequentialBatchTrash implements MediaSource {
   WebDavSourceStub(this.config);
 
   @override

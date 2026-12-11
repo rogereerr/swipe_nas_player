@@ -130,6 +130,34 @@ class LocalFolderSource implements MediaSource {
 
   @override
   Future<String> moveToTrash(MediaItem item) async {
+    final moved = await moveManyToTrash([item]);
+    return moved[item.id] ?? item.uri;
+  }
+
+  @override
+  Future<Map<String, String>> moveManyToTrash(List<MediaItem> items) async {
+    if (items.isEmpty) return const {};
+    // Android 11+: scoped storage forbids renaming media owned by other apps,
+    // so batch via MediaStore.createTrashRequest (1 system confirmation dialog).
+    final system = await LocalMediaBridge.trashMediaItems(
+      items.map((e) => e.uri).toList(growable: false),
+      trash: true,
+    );
+    if (system == true) {
+      return {for (final item in items) item.id: item.uri};
+    }
+    if (system == false) {
+      throw const MediaTrashCancelledException();
+    }
+
+    final result = <String, String>{};
+    for (final item in items) {
+      result[item.id] = await _moveSingleFileToTrash(item);
+    }
+    return result;
+  }
+
+  Future<String> _moveSingleFileToTrash(MediaItem item) async {
     final sourceFile = File(item.uri);
     if (!await sourceFile.exists()) {
       return item.uri;
@@ -159,6 +187,34 @@ class LocalFolderSource implements MediaSource {
 
   @override
   Future<String> restoreFromTrash(MediaItem item) async {
+    final restored = await restoreManyFromTrash([item]);
+    return restored[item.id] ?? item.uri;
+  }
+
+  @override
+  Future<Map<String, String>> restoreManyFromTrash(
+    List<MediaItem> items,
+  ) async {
+    if (items.isEmpty) return const {};
+    final system = await LocalMediaBridge.trashMediaItems(
+      items.map((e) => e.uri).toList(growable: false),
+      trash: false,
+    );
+    if (system == true) {
+      return {for (final item in items) item.id: item.uri};
+    }
+    if (system == false) {
+      throw const MediaTrashCancelledException();
+    }
+
+    final result = <String, String>{};
+    for (final item in items) {
+      result[item.id] = await _restoreSingleFileFromTrash(item);
+    }
+    return result;
+  }
+
+  Future<String> _restoreSingleFileFromTrash(MediaItem item) async {
     final trashedFile = File(item.uri);
     final baseRoot = _isDeviceDefault ? '/storage/emulated/0' : _resolvedRootPath;
     final originalPath = p.join(baseRoot, item.relativePath);
@@ -189,10 +245,31 @@ class LocalFolderSource implements MediaSource {
 
   @override
   Future<bool> deletePermanently(MediaItem item) async {
-    final file = File(item.uri);
-    if (!await file.exists()) return false;
-    await file.delete();
-    return true;
+    final deleted = await deleteManyPermanently([item]);
+    return deleted.contains(item.id);
+  }
+
+  @override
+  Future<Set<String>> deleteManyPermanently(List<MediaItem> items) async {
+    if (items.isEmpty) return const {};
+    final system = await LocalMediaBridge.deleteMediaItems(
+      items.map((e) => e.uri).toList(growable: false),
+    );
+    if (system == true) {
+      return {for (final item in items) item.id};
+    }
+    if (system == false) {
+      throw const MediaTrashCancelledException();
+    }
+
+    final removed = <String>{};
+    for (final item in items) {
+      final file = File(item.uri);
+      if (!await file.exists()) continue;
+      await file.delete();
+      removed.add(item.id);
+    }
+    return removed;
   }
 
   @override

@@ -11,7 +11,7 @@ import 'smb_stream_proxy.dart';
 
 /// SMB v2/v3 [MediaSource] powered by pure-Dart `smb_connect` and backed by
 /// [SmbStreamProxy] so `media_kit` streams and seeks smoothly on Android & iOS.
-class SmbMediaSource implements MediaSource {
+class SmbMediaSource with SequentialBatchTrash implements MediaSource {
   SmbMediaSource({
     required this.config,
     required this.password,

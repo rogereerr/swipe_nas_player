@@ -91,6 +91,45 @@ class LocalMediaBridge {
     }
   }
 
+  /// Moves [paths] into (or back out of, when [trash] is `false`) the Android
+  /// system recycle bin via `MediaStore.createTrashRequest`.
+  ///
+  /// Returns `true` only if the user confirmed the system dialog. Returns
+  /// `null` when the platform cannot do it (non-Android, Android < 11) so the
+  /// caller can fall back to a plain file move.
+  static Future<bool?> trashMediaItems(
+    List<String> paths, {
+    bool trash = true,
+  }) async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'trashMediaItems',
+        {'paths': paths, 'trash': trash},
+      );
+      return ok;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// Permanently deletes [paths] via Android `MediaStore.createDeleteRequest`.
+  ///
+  /// Returns `true` when confirmed, `false` when cancelled, or `null` when
+  /// unsupported / non-MediaStore so callers can fall back to `File.delete`.
+  static Future<bool?> deleteMediaItems(List<String> paths) async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'deleteMediaItems',
+        {'paths': paths},
+      );
+      return ok;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   /// Opens the Android system Cast / Wireless Display settings panel.
   static Future<bool> openCastSettings() async {
     if (!Platform.isAndroid) return false;

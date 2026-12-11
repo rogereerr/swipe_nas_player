@@ -547,6 +547,10 @@ class AppLocalizations {
   String get deselectAll => _tr('deselectAll');
   String get restoreInterested => _tr('restoreInterested');
   String get deleteSelected => _tr('deleteSelected');
+  String get autoPlayNext => _tr('autoPlayNext');
+  String get autoPlayNextHint => _tr('autoPlayNextHint');
+  String get cleanupToTrash => _tr('cleanupToTrash');
+  String get tagFilterLabel => _tr('tagFilterLabel');
 
   String currentLanguageDisplayName(String localeCode) {
     if (localeCode == 'system') {
@@ -622,7 +626,7 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'favorited': '已收藏',
     'notInterested': '不感兴趣',
     'undoNotInterested': '取消不感兴趣',
-    'markedNotInterestedSnack': '已标记为不感兴趣，后续刷片将不再推荐',
+    'markedNotInterestedSnack': '已标记不感兴趣',
     'undoAction': '撤销',
     'manageTags': '管理标签',
     'tagInputHint': '输入标签（可用逗号分隔）…',
@@ -655,6 +659,10 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'deselectAll': '取消全选',
     'restoreInterested': '恢复推荐',
     'deleteSelected': '删除所选',
+    'autoPlayNext': '自动播放',
+    'autoPlayNextHint': '播完自动切换到下一个视频',
+    'cleanupToTrash': '清理 / 移至待清理箱',
+    'tagFilterLabel': '标签',
   },
   'zh_Hant': {
     'tabFeed': '刷片',
@@ -699,7 +707,7 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'favorited': '已收藏',
     'notInterested': '不感興趣',
     'undoNotInterested': '取消不感興趣',
-    'markedNotInterestedSnack': '已標記為不感興趣，後續刷片將不再推薦',
+    'markedNotInterestedSnack': '已標記不感興趣',
     'undoAction': '復原',
     'manageTags': '管理標籤',
     'tagInputHint': '輸入標籤（可用逗號分隔）…',
@@ -732,6 +740,10 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'deselectAll': '取消全選',
     'restoreInterested': '恢復推薦',
     'deleteSelected': '刪除所選',
+    'autoPlayNext': '自動播放',
+    'autoPlayNextHint': '播完自動切換到下一個影片',
+    'cleanupToTrash': '清理 / 移至待清理區',
+    'tagFilterLabel': '標籤',
   },
   'en': {
     'tabFeed': 'Feed',
@@ -779,7 +791,7 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'favorited': 'Saved',
     'notInterested': 'Not Interested',
     'undoNotInterested': 'Restore to Feed',
-    'markedNotInterestedSnack': 'Marked as not interested and hidden from feed',
+    'markedNotInterestedSnack': 'Marked not interested',
     'undoAction': 'Undo',
     'manageTags': 'Manage Tags',
     'tagInputHint': 'Add tag (comma-separated)...',
@@ -813,6 +825,10 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'deselectAll': 'Deselect All',
     'restoreInterested': 'Restore',
     'deleteSelected': 'Delete Selected',
+    'autoPlayNext': 'Auto-play next',
+    'autoPlayNextHint': 'Move to the next video when one ends',
+    'cleanupToTrash': 'Clean up / Move to trash',
+    'tagFilterLabel': 'Tags',
   },
   'ja': {
     'tabFeed': 'フィード',
@@ -857,7 +873,7 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'favorited': '保存済み',
     'notInterested': '興味なし',
     'undoNotInterested': '興味なしを解除',
-    'markedNotInterestedSnack': '興味なしに設定しました（フィードから非表示）',
+    'markedNotInterestedSnack': '興味なしに設定しました',
     'undoAction': '元に戻す',
     'manageTags': 'タグ管理',
     'tagInputHint': 'タグを入力（カンマ区切り）…',
@@ -890,6 +906,10 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'deselectAll': '選択解除',
     'restoreInterested': 'おすすめに復元',
     'deleteSelected': '選択を削除',
+    'autoPlayNext': '自動再生',
+    'autoPlayNextHint': '再生が終わると次の動画へ移動',
+    'cleanupToTrash': '整理 / ゴミ箱へ移動',
+    'tagFilterLabel': 'タグ',
   },
   'ko': {
     'tabFeed': '피드',
@@ -934,7 +954,7 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'favorited': '저장됨',
     'notInterested': '관심 없음',
     'undoNotInterested': '관심 없음 해제',
-    'markedNotInterestedSnack': '관심 없음으로 표시되어 피드에서 숨겨집니다',
+    'markedNotInterestedSnack': '관심 없음으로 표시됨',
     'undoAction': '실행 취소',
     'manageTags': '태그 관리',
     'tagInputHint': '태그 입력(쉼표로 구분)…',
@@ -967,6 +987,10 @@ const Map<String, Map<String, String>> _localizedStrings = {
     'deselectAll': '선택 해제',
     'restoreInterested': '추천 복원',
     'deleteSelected': '선택 삭제',
+    'autoPlayNext': '자동 재생',
+    'autoPlayNextHint': '재생이 끝나면 다음 영상으로 이동',
+    'cleanupToTrash': '정리 / 휴지통으로 이동',
+    'tagFilterLabel': '태그',
   },
   'fr': {
     'tabFeed': 'Flux',

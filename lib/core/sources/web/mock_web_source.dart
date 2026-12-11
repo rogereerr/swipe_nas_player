@@ -3,7 +3,7 @@ import '../../models/source_config.dart';
 import '../media_source.dart';
 
 /// Built-in demo [MediaSource] for Chrome Web UI preview and hot-reload testing.
-class MockWebSource implements MediaSource {
+class MockWebSource with SequentialBatchTrash implements MediaSource {
   MockWebSource(this.config);
 
   @override

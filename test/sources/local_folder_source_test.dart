@@ -64,5 +64,29 @@ void main() {
     await source.moveToTrash(items.first);
     final removed = await source.emptyTrash();
     expect(removed, 1);
+
+    // Batch moveManyToTrash, restoreManyFromTrash, and deleteManyPermanently
+    final vid2 = File('${cameraDir.path}${Platform.pathSeparator}clip2.mp4');
+    final vid3 = File('${cameraDir.path}${Platform.pathSeparator}clip3.mp4');
+    await vid2.writeAsBytes([10, 20]);
+    await vid3.writeAsBytes([30, 40]);
+
+    final batchItems = await source.scanMedia();
+    expect(batchItems, hasLength(2));
+
+    final movedMap = await source.moveManyToTrash(batchItems);
+    expect(movedMap.length, 2);
+    expect(await source.scanMedia(), isEmpty);
+
+    final trashedBatch = batchItems
+        .map((e) => e.copyWith(uri: movedMap[e.id], isTrashed: true))
+        .toList();
+    final restoredMap = await source.restoreManyFromTrash(trashedBatch);
+    expect(restoredMap.length, 2);
+    expect(await source.scanMedia(), hasLength(2));
+
+    final deletedIds = await source.deleteManyPermanently(batchItems);
+    expect(deletedIds, hasLength(2));
+    expect(await source.scanMedia(), isEmpty);
   });
 }

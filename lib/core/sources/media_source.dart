@@ -32,6 +32,16 @@ String computeMediaId(String sourceId, String relativePath) {
   return sha256.convert(utf8.encode('$sourceId::$normalized')).toString();
 }
 
+/// Thrown when a trash / restore request was declined (e.g. the user dismissed
+/// the Android system confirmation dialog), so callers can show feedback
+/// instead of failing silently.
+class MediaTrashCancelledException implements Exception {
+  const MediaTrashCancelledException();
+
+  @override
+  String toString() => 'MediaTrashCancelledException';
+}
+
 /// Abstraction over any media backend (local directory, SMB share, WebDAV).
 ///
 /// Implementations keep platform-specific file access and LAN proxy streaming
@@ -67,6 +77,53 @@ abstract interface class MediaSource {
   /// Permanently deletes [item] from underlying storage.
   Future<bool> deletePermanently(MediaItem item);
 
+  /// Moves many [items] into the trash with as few user prompts as possible.
+  ///
+  /// Returns the new URIs keyed by item id for items that were trashed. Throws
+  /// [MediaTrashCancelledException] if the user declined a system prompt.
+  Future<Map<String, String>> moveManyToTrash(List<MediaItem> items);
+
+  /// Restores many trashed [items]; mirrors [moveManyToTrash] semantics.
+  Future<Map<String, String>> restoreManyFromTrash(List<MediaItem> items);
+
+  /// Permanently deletes many [items] in one go; returns the ids removed.
+  Future<Set<String>> deleteManyPermanently(List<MediaItem> items);
+
   /// Releases any open sockets or handles held by this source.
   Future<void> dispose();
+}
+
+/// Default per-item loops for the batch trash API. Mix into sources that have
+/// no cheaper bulk path (SMB, WebDAV, web mock); a source with a real bulk
+/// primitive (e.g. Android's system recycle bin) overrides these instead.
+mixin SequentialBatchTrash {
+  Future<String> moveToTrash(MediaItem item);
+  Future<String> restoreFromTrash(MediaItem item);
+  Future<bool> deletePermanently(MediaItem item);
+
+  Future<Map<String, String>> moveManyToTrash(List<MediaItem> items) async {
+    final moved = <String, String>{};
+    for (final item in items) {
+      moved[item.id] = await moveToTrash(item);
+    }
+    return moved;
+  }
+
+  Future<Map<String, String>> restoreManyFromTrash(
+    List<MediaItem> items,
+  ) async {
+    final restored = <String, String>{};
+    for (final item in items) {
+      restored[item.id] = await restoreFromTrash(item);
+    }
+    return restored;
+  }
+
+  Future<Set<String>> deleteManyPermanently(List<MediaItem> items) async {
+    final removed = <String>{};
+    for (final item in items) {
+      if (await deletePermanently(item)) removed.add(item.id);
+    }
+    return removed;
+  }
 }
