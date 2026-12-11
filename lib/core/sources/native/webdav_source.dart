@@ -86,7 +86,15 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     final response = await _client.send(request);
     final body = await response.stream.bytesToString();
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw UnsupportedError('WebDAV PROPFIND 失败：HTTP ${response.statusCode}');
+      final hint = response.statusCode == 401
+          ? '（认证失败：请确认用户名与密码已填写且正确）'
+          : response.statusCode == 404
+              ? '（路径不存在：请检查 WebDAV 地址）'
+              : response.statusCode == 405
+                  ? '（服务端未启用 WebDAV）'
+                  : '';
+      throw UnsupportedError(
+          'WebDAV PROPFIND 失败：HTTP ${response.statusCode}$hint');
     }
     return body;
   }

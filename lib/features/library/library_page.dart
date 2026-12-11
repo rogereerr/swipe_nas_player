@@ -357,14 +357,23 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     await registry.remove(config.id);
     // Clear all items from the old config; a fresh scan repopulates them.
     await repo.deleteSource(config.id);
-    if (config.type == MediaSourceType.smb ||
-        config.type == MediaSourceType.webdav) {
-      await vault.deleteSourcePassword(config.id);
-    }
+
+    // Password is never pre-filled in the dialog for security. If the user
+    // left it blank, keep the stored password; deleting it here would break
+    // SMB/WebDAV auth on the next scan (HTTP 401).
+    final needsPassword = config.type == MediaSourceType.smb ||
+        config.type == MediaSourceType.webdav;
+    final oldPassword =
+        needsPassword ? await vault.readSourcePassword(config.id) : null;
+    final effectivePassword = result.password.isNotEmpty
+        ? result.password
+        : (oldPassword ?? '');
 
     await repo.upsertSource(result.config);
-    if (result.password.isNotEmpty) {
-      await vault.saveSourcePassword(result.config.id, result.password);
+    if (effectivePassword.isNotEmpty) {
+      await vault.saveSourcePassword(result.config.id, effectivePassword);
+    } else if (needsPassword) {
+      await vault.deleteSourcePassword(config.id);
     }
     if (_selectedSourceId == config.id) {
       _selectedSourceId = result.config.id;
