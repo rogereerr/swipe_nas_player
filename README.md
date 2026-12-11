@@ -53,6 +53,11 @@ flutter test
 flutter run -d chrome
 ```
 
-## 开源协议
+## 开源协议与商业授权 / License
 
-[MIT License](LICENSE)
+本项目采用 **GPLv3 + 商业双授权（Dual Licensing）** 模式：
+
+- **开源协议（个人免费使用）**：本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。你可以免费使用、学习、修改和分发本项目，但任何基于本项目的修改、衍生作品或打包分发的应用，均须同样以 **GPL-3.0** 协议开源并公开完整源代码。
+- **商业授权（Commercial License）**：如企业或个人希望将本项目集成到**闭源商业应用**中、规避 GPL-3.0 的开源传染义务，或需要专属商业支持与定制，请通过本仓库 [Issues](https://github.com/youppos/swipe_nas_player/issues) 联系作者（`youppos`）获取商业授权。
+
+> **English Summary**: This project is dual-licensed under the **[GNU GPL v3.0](LICENSE)** and a **Commercial License**. Free for personal, educational, and open-source use under GPL-3.0 (derivative works and distributed apps must also be open-sourced under GPL-3.0). For closed-source commercial use, redistribution without GPL-3.0 obligations, or custom licensing, please contact `youppos` via GitHub Issues.
