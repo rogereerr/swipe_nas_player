@@ -1,0 +1,287 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
+
+import '../../models/media_item.dart';
+import '../../models/source_config.dart';
+import '../media_source.dart';
+import 'random_access_byte_source.dart';
+import 'smb_stream_proxy.dart';
+
+/// Real WebDAV media source: PROPFIND for discovery, Basic auth, and the same
+/// loopback Range proxy used by SMB for playback (so media_kit/libmpv never
+/// has to deal with WebDAV credentials directly).
+class WebDavSource with SequentialBatchTrash implements MediaSource {
+  WebDavSource({
+    required this.config,
+    required this.password,
+    required this.proxy,
+  });
+
+  @override
+  final SourceConfig config;
+  final String password;
+  final SmbStreamProxy proxy;
+  final http.Client _client = http.Client();
+
+  @override
+  String get id => config.id;
+
+  @override
+  String get displayName => config.name;
+
+  @override
+  MediaSourceType get type => MediaSourceType.webdav;
+
+  Uri get _rootUri => Uri.parse(config.rootPath.trim());
+
+  Map<String, String> get _headers => {
+        'Authorization':
+            'Basic ${base64.encode(utf8.encode('${config.username}:$password'))}',
+      };
+
+  Uri _childUri(String relativePath) {
+    final root = _rootUri;
+    final base = root.path.endsWith('/') ? root.path : '${root.path}/';
+    final clean = relativePath.split('/').where((s) => s.isNotEmpty).join('/');
+    return root.replace(path: '$base$clean');
+  }
+
+  String _relativeFromHref(String href) {
+    var raw = href.replaceAll(RegExp(r'<!\[CDATA\[|\]\]>'), '');
+    final parsed = Uri.tryParse(raw);
+    var path = parsed != null && parsed.path.isNotEmpty ? parsed.path : raw;
+    final rootPath = _rootUri.path;
+    final prefix = rootPath.endsWith('/') ? rootPath : '$rootPath/';
+    if (path.startsWith(prefix)) path = path.substring(prefix.length);
+    return path.split('/').where((s) => s.isNotEmpty).join('/');
+  }
+
+  String? _tag(String block, String localName) {
+    final m = RegExp(
+      '<(?:[A-Za-z0-9_-]+:)?$localName\\b[^>]*>(.*?)</(?:[A-Za-z0-9_-]+:)?$localName>',
+      caseSensitive: false,
+      dotAll: true,
+    ).firstMatch(block);
+    return m?.group(1)?.trim();
+  }
+
+  Future<String> _propfindBody(String relativePath, String depth) async {
+    final request = http.Request('PROPFIND', _childUri(relativePath))
+      ..headers.addAll(_headers)
+      ..headers['Depth'] = depth
+      ..headers['Content-Type'] = 'application/xml';
+    final response = await _client.send(request);
+    final body = await response.stream.bytesToString();
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw UnsupportedError('WebDAV PROPFIND 失败：HTTP ${response.statusCode}');
+    }
+    return body;
+  }
+
+  Iterable<Match> _responses(String body) => RegExp(
+        r'<(?:[A-Za-z0-9_-]+:)?response\b[^>]*>(.*?)</(?:[A-Za-z0-9_-]+:)?response>',
+        caseSensitive: false,
+        dotAll: true,
+      ).allMatches(body);
+
+  @override
+  Future<List<MediaItem>> scanMedia() async {
+    final results = <MediaItem>[];
+    final seen = <String>{};
+    await _walk('', results, seen);
+    return results;
+  }
+
+  Future<void> _walk(
+    String relativeDir,
+    List<MediaItem> out,
+    Set<String> seen,
+  ) async {
+    final body = await _propfindBody(relativeDir, '1');
+    final dirs = <String>[];
+    for (final match in _responses(body)) {
+      final block = match.group(1) ?? '';
+      final hrefMatch = RegExp(
+        r'<(?:[A-Za-z0-9_-]+:)?href\b[^>]*>(.*?)</(?:[A-Za-z0-9_-]+:)?href>',
+        caseSensitive: false,
+        dotAll: true,
+      ).firstMatch(block);
+      if (hrefMatch == null) continue;
+      final rel = _relativeFromHref(hrefMatch.group(1) ?? '');
+      if (rel.isEmpty) continue;
+      final isCollection = RegExp(
+        r'<(?:[A-Za-z0-9_-]+:)?collection\s*/>',
+        caseSensitive: false,
+      ).hasMatch(block);
+      if (isCollection) {
+        if (!rel.startsWith('.')) dirs.add(rel);
+        continue;
+      }
+      if (_tag(block, 'resourcetype') != null) {
+        // A non-empty resourcetype means a collection on some servers.
+        if (RegExp(r'collection', caseSensitive: false)
+            .hasMatch(_tag(block, 'resourcetype') ?? '')) {
+          continue;
+        }
+      }
+      final ext = p.extension(rel).toLowerCase();
+      if (!kSupportedVideoExtensions.contains(ext)) continue;
+      if (!seen.add(rel)) continue;
+      final lengthText = _tag(block, 'getcontentlength');
+      final modifiedText = _tag(block, 'getlastmodified');
+      out.add(
+        MediaItem(
+          id: computeMediaId(id, rel),
+          sourceId: id,
+          sourceType: MediaSourceType.webdav,
+          relativePath: rel,
+          title: p.basenameWithoutExtension(rel),
+          uri: _childUri(rel).toString(),
+          sizeBytes: int.tryParse(lengthText ?? '') ?? 0,
+          updatedAt: modifiedText == null ? null : DateTime.tryParse(modifiedText),
+        ),
+      );
+    }
+    for (final dir in dirs) {
+      await _walk(dir, out, seen);
+    }
+  }
+
+  RandomAccessByteSource openByteSource(String relativePath) {
+    return _HttpRangeByteSource(
+      _childUri(relativePath),
+      _headers,
+      _client,
+      SmbStreamProxy.mimeTypeForPath(relativePath),
+    );
+  }
+
+  @override
+  Future<Uri> resolvePlayableUri(MediaItem item) async {
+    if (!proxy.isRunning) await proxy.start();
+    return proxy.buildStreamUri(sourceId: id, relativePath: item.relativePath);
+  }
+
+  Future<String> _move(MediaItem item, String targetRelativePath) async {
+    final request = http.Request('MOVE', _childUri(item.relativePath))
+      ..headers.addAll(_headers)
+      ..headers['Destination'] = _childUri(targetRelativePath).toString()
+      ..headers['Overwrite'] = 'T';
+    final response = await _client.send(request);
+    await response.stream.drain();
+    if (response.statusCode >= 400) {
+      throw UnsupportedError('WebDAV MOVE 失败：HTTP ${response.statusCode}');
+    }
+    return _childUri(targetRelativePath).toString();
+  }
+
+  @override
+  Future<String> moveToTrash(MediaItem item) async {
+    final target = '.swipe_trash/${item.relativePath}';
+    return _move(item, target);
+  }
+
+  @override
+  Future<String> restoreFromTrash(MediaItem item) async {
+    final target = item.relativePath.replaceFirst(
+      RegExp(r'^\.swipe_trash/'),
+      '',
+    );
+    return _move(item, target);
+  }
+
+  @override
+  Future<bool> deletePermanently(MediaItem item) async {
+    final request = http.Request('DELETE', _childUri(item.relativePath))
+      ..headers.addAll(_headers);
+    final response = await _client.send(request);
+    await response.stream.drain();
+    return response.statusCode >= 200 && response.statusCode < 300;
+  }
+
+  @override
+  Future<int> emptyTrash() async {
+    try {
+      final body = await _propfindBody('.swipe_trash', '1');
+      var removed = 0;
+      for (final match in _responses(body)) {
+        final block = match.group(1) ?? '';
+        final hrefMatch = RegExp(
+          r'<(?:[A-Za-z0-9_-]+:)?href\b[^>]*>(.*?)</(?:[A-Za-z0-9_-]+:)?href>',
+          caseSensitive: false,
+          dotAll: true,
+        ).firstMatch(block);
+        if (hrefMatch == null) continue;
+        final rel = _relativeFromHref(hrefMatch.group(1) ?? '');
+        if (rel.isEmpty || rel == '.swipe_trash') continue;
+        final request = http.Request('DELETE', _childUri(rel))
+          ..headers.addAll(_headers);
+        final response = await _client.send(request);
+        await response.stream.drain();
+        if (response.statusCode >= 200 && response.statusCode < 300) removed++;
+      }
+      return removed;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    _client.close();
+  }
+}
+
+class _HttpRangeByteSource implements RandomAccessByteSource {
+  _HttpRangeByteSource(this.url, this.headers, this.client, this.contentType);
+
+  final Uri url;
+  final Map<String, String> headers;
+  final http.Client client;
+
+  @override
+  final String contentType;
+
+  int? _length;
+
+  @override
+  Future<int> getLength() async {
+    if (_length != null) return _length!;
+    final request = http.Request('HEAD', url)..headers.addAll(headers);
+    final response = await client.send(request);
+    await response.stream.drain();
+    _length = int.tryParse(response.headers['content-length'] ?? '') ?? 0;
+    return _length!;
+  }
+
+  @override
+  Stream<List<int>> openRange(int start, int end) async* {
+    final request = http.Request('GET', url)
+      ..headers.addAll(headers)
+      ..headers['Range'] = 'bytes=$start-${end - 1}';
+    final response = await client.send(request);
+    if (response.statusCode != 200 && response.statusCode != 206) {
+      await response.stream.drain();
+      throw StateError('WebDAV Range 请求失败：HTTP ${response.statusCode}');
+    }
+    var skipped = 0;
+    await for (final chunk in response.stream) {
+      // Some servers ignore Range and return 200 with the full body.
+      if (response.statusCode == 200 && start > 0 && skipped < start) {
+        final remaining = start - skipped;
+        if (chunk.length <= remaining) {
+          skipped += chunk.length;
+          continue;
+        }
+        yield Uint8List.sublistView(chunk, remaining);
+        skipped = start;
+        continue;
+      }
+      yield chunk;
+    }
+  }
+}
