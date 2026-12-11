@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,6 +44,18 @@ class _FeedPageState extends ConsumerState<FeedPage> {
   double _playbackRate = 1.0;
   bool _clearScreenMode = false;
   bool _isLandscape = false;
+
+  // Desktop mouse-wheel paging: a wheel notch is far shorter than one full
+  // viewport, so PageView's default snap physics needs ~7 notches per video.
+  // Accumulate wheel deltas and drive one page change per gesture instead.
+  DateTime _lastDesktopWheelAt = DateTime.fromMillisecondsSinceEpoch(0);
+  double _desktopWheelAccum = 0;
+
+  bool get _isDesktopFeed =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.linux);
 
   @override
   void initState() {
@@ -447,6 +461,33 @@ class _FeedPageState extends ConsumerState<FeedPage> {
     );
   }
 
+  void _handleDesktopWheel(PointerScrollSignal signal) {
+    final dy = signal.scrollDelta.dy;
+    if (dy == 0) return;
+    final now = DateTime.now();
+    if (now.difference(_lastDesktopWheelAt) >
+        const Duration(milliseconds: 350)) {
+      _desktopWheelAccum = 0;
+    }
+    _desktopWheelAccum += dy;
+    if (_desktopWheelAccum.abs() < 24) return;
+    if (_pageController.isAnimating) return;
+    final state = ref.read(feedControllerProvider);
+    if (state.items.isEmpty || !_pageController.hasClients) return;
+    final forward = _desktopWheelAccum > 0;
+    final target = state.currentIndex + (forward ? 1 : -1);
+    if (target < 0 || target >= state.items.length) return;
+    _lastDesktopWheelAt = now;
+    _desktopWheelAccum = 0;
+    unawaited(
+      _pageController.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final feedState = ref.watch(feedControllerProvider);
@@ -525,34 +566,47 @@ class _FeedPageState extends ConsumerState<FeedPage> {
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: PageView.builder(
-          controller: _pageController,
-          scrollDirection: Axis.vertical,
-          itemCount: feedState.items.length,
-          onPageChanged: _onPageChanged,
-          itemBuilder: (context, index) {
-            final item = feedState.items[index];
-            final handle = _pool.handleAt(index);
-            return _FeedItemSlide(
-              item: item,
-              handle: handle,
-              playbackRate: _playbackRate,
-              isAudioOnly: isAudioOnly,
-              isClearScreen: _clearScreenMode,
-              isLandscape: _isLandscape,
-              onToggleFavorite: () =>
-                  ref.read(feedControllerProvider.notifier).toggleFavorite(item),
-              onOpenLongPressMenu: () => _openPlaybackOptionsSheet(
-                item,
-                handle,
-                feedState.playbackMode,
-              ),
-              onExitClearScreen: () => _setClearScreen(false),
-              onExitAudioOnly: () =>
-                  ref.read(audioOnlyModeProvider.notifier).setAudioOnly(false),
-              onToggleLandscape: () => _setLandscape(!_isLandscape),
-            );
-          },
+        body: Listener(
+          onPointerSignal: _isDesktopFeed
+              ? (event) {
+                  if (event is PointerScrollSignal) {
+                    _handleDesktopWheel(event);
+                  }
+                }
+              : null,
+          child: PageView.builder(
+            controller: _pageController,
+            scrollDirection: Axis.vertical,
+            physics: _isDesktopFeed
+                ? const NeverScrollableScrollPhysics()
+                : null,
+            itemCount: feedState.items.length,
+            onPageChanged: _onPageChanged,
+            itemBuilder: (context, index) {
+              final item = feedState.items[index];
+              final handle = _pool.handleAt(index);
+              return _FeedItemSlide(
+                item: item,
+                handle: handle,
+                playbackRate: _playbackRate,
+                isAudioOnly: isAudioOnly,
+                isClearScreen: _clearScreenMode,
+                isLandscape: _isLandscape,
+                onToggleFavorite: () => ref
+                    .read(feedControllerProvider.notifier)
+                    .toggleFavorite(item),
+                onOpenLongPressMenu: () => _openPlaybackOptionsSheet(
+                  item,
+                  handle,
+                  feedState.playbackMode,
+                ),
+                onExitClearScreen: () => _setClearScreen(false),
+                onExitAudioOnly: () =>
+                    ref.read(audioOnlyModeProvider.notifier).setAudioOnly(false),
+                onToggleLandscape: () => _setLandscape(!_isLandscape),
+              );
+            },
+          ),
         ),
       ),
     );
