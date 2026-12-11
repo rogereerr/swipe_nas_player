@@ -259,7 +259,7 @@ class _HttpRangeByteSource implements RandomAccessByteSource {
   }
 
   @override
-  Stream<List<int>> openRange(int start, int end) async* {
+  Stream<Uint8List> openRange(int start, int end) async* {
     final request = http.Request('GET', url)
       ..headers.addAll(headers)
       ..headers['Range'] = 'bytes=$start-${end - 1}';
@@ -270,18 +270,19 @@ class _HttpRangeByteSource implements RandomAccessByteSource {
     }
     var skipped = 0;
     await for (final chunk in response.stream) {
+      final bytes = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
       // Some servers ignore Range and return 200 with the full body.
       if (response.statusCode == 200 && start > 0 && skipped < start) {
         final remaining = start - skipped;
-        if (chunk.length <= remaining) {
-          skipped += chunk.length;
+        if (bytes.length <= remaining) {
+          skipped += bytes.length;
           continue;
         }
-        yield Uint8List.sublistView(chunk, remaining);
+        yield Uint8List.sublistView(bytes, remaining);
         skipped = start;
         continue;
       }
-      yield chunk;
+      yield bytes;
     }
   }
 }
