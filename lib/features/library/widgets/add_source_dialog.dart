@@ -29,6 +29,7 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
   MediaSourceType _type = MediaSourceType.local;
   final _nameCtrl = TextEditingController();
   final _pathCtrl = TextEditingController();
+  final _webdavUrlCtrl = TextEditingController();
   final _hostCtrl = TextEditingController();
   final _portCtrl = TextEditingController(text: '445');
   final _shareCtrl = TextEditingController();
@@ -40,6 +41,7 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
   void dispose() {
     _nameCtrl.dispose();
     _pathCtrl.dispose();
+    _webdavUrlCtrl.dispose();
     _hostCtrl.dispose();
     _portCtrl.dispose();
     _shareCtrl.dispose();
@@ -115,6 +117,27 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
       return;
     }
 
+    if (_type == MediaSourceType.webdav) {
+      final url = _webdavUrlCtrl.text.trim();
+      if (url.isEmpty) return;
+      final name =
+          _nameCtrl.text.trim().isEmpty ? 'WebDAV' : _nameCtrl.text.trim();
+      Navigator.of(context).pop(
+        AddSourceResult(
+          config: SourceConfig(
+            id: nowId,
+            name: name,
+            type: MediaSourceType.webdav,
+            rootPath: url,
+            username: _userCtrl.text.trim(),
+            createdAt: DateTime.now(),
+          ),
+          password: _passCtrl.text,
+        ),
+      );
+      return;
+    }
+
     final host = _hostCtrl.text.trim();
     final share = _shareCtrl.text.trim();
     if (host.isEmpty || share.isEmpty) return;
@@ -161,6 +184,11 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
                     value: MediaSourceType.smb,
                     icon: Icon(Icons.dns_outlined),
                     label: Text('SMB / NAS'),
+                  ),
+                  ButtonSegment(
+                    value: MediaSourceType.webdav,
+                    icon: Icon(Icons.cloud_outlined),
+                    label: Text('WebDAV'),
                   ),
                 ],
                 selected: {_type},
@@ -242,7 +270,7 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
                     ),
                   ],
                 ),
-              ] else ...[
+              ] else if (_type == MediaSourceType.smb) ...[
                 Row(
                   children: [
                     Expanded(
@@ -319,6 +347,40 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
                     labelText: '工作组 / 域（可选）',
                     border: OutlineInputBorder(),
                   ),
+                ),
+              ] else ...[
+                TextField(
+                  controller: _webdavUrlCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'WebDAV 地址 *',
+                    hintText: 'https://nas.example.com:5006/dav',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _userCtrl,
+                        decoration: const InputDecoration(
+                          labelText: '用户名（匿名留空）',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _passCtrl,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: '密码（加密存储）',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ],
