@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../models/media_item.dart';
+import '../models/source_config.dart';
 import 'video_engine.dart';
 
 /// Resolves a playable [Uri] for a [MediaItem] when loading into the pool.
@@ -101,10 +102,15 @@ class PlayerPoolController {
       await currentHandle.play();
     }
 
-    // 4. Silently preload next item (index + 1) paused & muted.
+    // 4. Silently preload next item only for local files. Opening a remote
+    //    WebDAV/SMB video (even paused) makes libmpv probe it and compete with
+    //    the currently playing stream for bandwidth, which feels like slow
+    //    loading / stutter on the phone.
     final nextIndex = index + 1;
     if (nextIndex < _items.length && !_slots.containsKey(nextIndex)) {
-      await _ensureLoaded(nextIndex, autoPlay: false);
+      if (_items[nextIndex].sourceType == MediaSourceType.local) {
+        await _ensureLoaded(nextIndex, autoPlay: false);
+      }
     }
   }
 

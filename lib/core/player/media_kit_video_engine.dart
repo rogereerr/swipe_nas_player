@@ -29,7 +29,14 @@ class MediaKitVideoEngine implements VideoEngine {
 
   @override
   Future<VideoPlayerHandle> createPlayer() async {
-    final player = Player();
+    // Default demuxer cache is 32 MB. Over the loopback Range proxy that is a
+    // noticeable wait before the first frame, especially for remote videos.
+    // 8 MB still covers tens of seconds of typical playback but starts faster.
+    final player = Player(
+      configuration: const PlayerConfiguration(
+        bufferSize: 8 * 1024 * 1024,
+      ),
+    );
     final controller = VideoController(player);
     return _MediaKitPlayerHandle(player, controller);
   }

@@ -26,6 +26,10 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
   final String password;
   final SmbStreamProxy proxy;
   final http.Client _client = http.Client();
+  // Reuse byte sources across HTTP Range requests. Otherwise every small
+  // Range request from libmpv creates a new instance and repeats a HEAD
+  // request to the WebDAV server, adding latency to every seek/start.
+  final Map<String, _HttpRangeByteSource> _byteSources = {};
 
   @override
   String get id => config.id;
@@ -195,12 +199,16 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
   }
 
   RandomAccessByteSource openByteSource(String relativePath) {
-    return _HttpRangeByteSource(
+    final existing = _byteSources[relativePath];
+    if (existing != null) return existing;
+    final created = _HttpRangeByteSource(
       _childUri(relativePath),
       _headers,
       _client,
       SmbStreamProxy.mimeTypeForPath(relativePath),
     );
+    _byteSources[relativePath] = created;
+    return created;
   }
 
   @override
@@ -275,6 +283,7 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
 
   @override
   Future<void> dispose() async {
+    _byteSources.clear();
     _client.close();
   }
 }
@@ -311,21 +320,31 @@ class _HttpRangeByteSource implements RandomAccessByteSource {
       await response.stream.drain();
       throw StateError('WebDAV Range 请求失败：HTTP ${response.statusCode}');
     }
+
+    // If the server ignores Range and returns 200 with the whole file, skip
+    // to [start] but never forward more than [end]. Breaking the await-for
+    // cancels the upstream response instead of downloading gigabytes.
+    final wanted = end - start;
     var skipped = 0;
+    var emitted = 0;
     await for (final chunk in response.stream) {
-      final bytes = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
-      // Some servers ignore Range and return 200 with the full body.
+      var bytes = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
       if (response.statusCode == 200 && start > 0 && skipped < start) {
-        final remaining = start - skipped;
-        if (bytes.length <= remaining) {
+        final remainingSkip = start - skipped;
+        if (bytes.length <= remainingSkip) {
           skipped += bytes.length;
           continue;
         }
-        yield Uint8List.sublistView(bytes, remaining);
+        bytes = Uint8List.sublistView(bytes, remainingSkip);
         skipped = start;
-        continue;
       }
-      yield bytes;
+      final remainingWanted = wanted - emitted;
+      if (remainingWanted <= 0) break;
+      final out = bytes.length > remainingWanted
+          ? Uint8List.sublistView(bytes, 0, remainingWanted)
+          : bytes;
+      emitted += out.length;
+      yield out;
     }
   }
 }
