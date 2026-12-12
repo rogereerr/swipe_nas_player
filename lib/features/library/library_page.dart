@@ -429,8 +429,15 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
     // Drop the cached source instance so it is rebuilt with the new config.
     await registry.remove(config.id);
-    // Clear all items from the old config; a fresh scan repopulates them.
-    await repo.deleteSource(config.id);
+
+    // Only purge the local index when the root path actually changed. For a
+    // rename / credential-only edit, deleting the source would wipe every
+    // item's play count, favorites, tags and progress, then force a full
+    // re-scan. Incremental upsert below preserves all of that local data.
+    final rootChanged = result.config.rootPath.trim() != config.rootPath.trim();
+    if (rootChanged) {
+      await repo.deleteSource(config.id);
+    }
 
     // Password is never pre-filled in the dialog for security. If the user
     // left it blank, keep the stored password; deleting it here would break
