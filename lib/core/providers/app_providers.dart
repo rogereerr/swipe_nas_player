@@ -212,6 +212,12 @@ class ActivePauseHookNotifier extends Notifier<Future<void> Function()?> {
   Future<void> Function()? build() => null;
 
   void register(Future<void> Function()? hook) => state = hook;
+
+  /// Clears the hook when the feed page is disposed. Otherwise backgrounding
+  /// the app would call a stale hook bound to an already-disposed player pool.
+  void unregister(Future<void> Function()? hook) {
+    if (identical(state, hook)) state = null;
+  }
 }
 
 final activePauseHookProvider =

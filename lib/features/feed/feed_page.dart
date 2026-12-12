@@ -34,6 +34,8 @@ class FeedPage extends ConsumerStatefulWidget {
 class _FeedPageState extends ConsumerState<FeedPage> {
   late final PageController _pageController;
   late final PlayerPoolController _pool;
+  // Stable tear-off so the pause hook can be unregistered by identity on dispose.
+  Future<void> Function()? _pauseHook;
   String? _lastPlaylistSignature;
 
   PlaybackViewTracker _viewTracker = PlaybackViewTracker();
@@ -70,7 +72,8 @@ class _FeedPageState extends ConsumerState<FeedPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(immersiveFeedProvider.notifier).setImmersive(false);
-      ref.read(activePauseHookProvider.notifier).register(_pool.pauseActive);
+      _pauseHook = _pool.pauseActive;
+      ref.read(activePauseHookProvider.notifier).register(_pauseHook);
       final state = ref.read(feedControllerProvider);
       if (state.items.isEmpty) {
         ref
@@ -86,6 +89,9 @@ class _FeedPageState extends ConsumerState<FeedPage> {
   void dispose() {
     _viewTickTimer?.cancel();
     unawaited(_completedSub?.cancel());
+    if (_pauseHook != null) {
+      ref.read(activePauseHookProvider.notifier).unregister(_pauseHook);
+    }
     if (_isLandscape || _clearScreenMode) {
       unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
       unawaited(SystemChrome.setPreferredOrientations(const []));
@@ -191,6 +197,18 @@ class _FeedPageState extends ConsumerState<FeedPage> {
       _completedSub = handle.completedStream.listen((completed) {
         if (!completed) return;
         _viewTracker.onLoopRestarted();
+        // media_kit does not loop a single Media by default: playback simply
+        // stops at the end. In single-loop mode, restart from 0 ourselves.
+        if (ref.read(feedControllerProvider).playbackMode ==
+            FeedPlaybackMode.singleLoop) {
+          unawaited(() async {
+            try {
+              await handle.seek(Duration.zero);
+              await handle.play();
+            } catch (_) {}
+          }());
+          return;
+        }
         _maybeAutoAdvance();
       });
     }
@@ -241,8 +259,9 @@ class _FeedPageState extends ConsumerState<FeedPage> {
     if (state.items.length < 2 || !_pageController.hasClients) return;
     final next = state.currentIndex + 1;
     if (next >= state.items.length) {
+      // jumpToPage fires onPageChanged(0) -> _onPageChanged(0) itself. Calling
+      // it again here double-activates index 0 (two open/play/setVolume rounds).
       _pageController.jumpToPage(0);
-      unawaited(_onPageChanged(0));
     } else {
       unawaited(
         _pageController.nextPage(

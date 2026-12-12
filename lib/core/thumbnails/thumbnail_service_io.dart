@@ -176,30 +176,36 @@ class ThumbnailService {
       );
     }
     await player.setVolume(0);
-    await player.open(uri, play: true);
+    try {
+      await player.open(uri, play: true);
 
-    // Let libmpv initialize the video output and decode a first frame.
-    // HTTP Range is random-access: seeking to 10% of the timeline only fetches
-    // a small window near that byte offset (measured ~128 KB), NOT 10% of the
-    // file. Cap at 3–15 s so we skip intro black frames without a huge body.
-    await Future<void>.delayed(const Duration(milliseconds: 600));
-    final duration = player.currentDuration;
-    var target = const Duration(seconds: 8);
-    if (duration > Duration.zero) {
-      final tenPercent = duration.inMilliseconds ~/ 10;
-      target = Duration(milliseconds: tenPercent.clamp(3000, 15000));
+      // Let libmpv initialize the video output and decode a first frame.
+      // HTTP Range is random-access: seeking to 10% of the timeline only fetches
+      // a small window near that byte offset (measured ~128 KB), NOT 10% of the
+      // file. Cap at 3–15 s so we skip intro black frames without a huge body.
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      final duration = player.currentDuration;
+      var target = const Duration(seconds: 8);
+      if (duration > Duration.zero) {
+        final tenPercent = duration.inMilliseconds ~/ 10;
+        target = Duration(milliseconds: tenPercent.clamp(3000, 15000));
+      }
+      await player.seek(target);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await player.pause();
+
+      final bytes = await player.screenshot();
+      if (bytes == null || bytes.isEmpty) return null;
+
+      final outFile = File(outPath);
+      await outFile.writeAsBytes(bytes, flush: true);
+      return outFile.path;
+    } finally {
+      // Always stop the shared worker. If open/seek/screenshot throws, leaving
+      // it playing (muted) keeps downloading the remote video in the background
+      // long after the user left the page.
+      await player.stop();
     }
-    await player.seek(target);
-    await Future<void>.delayed(const Duration(milliseconds: 400));
-    await player.pause();
-
-    final bytes = await player.screenshot();
-    await player.stop();
-    if (bytes == null || bytes.isEmpty) return null;
-
-    final outFile = File(outPath);
-    await outFile.writeAsBytes(bytes, flush: true);
-    return outFile.path;
   }
 
   Future<void> _enforceLruLimit(Directory dir) async {

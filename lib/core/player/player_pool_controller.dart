@@ -148,10 +148,15 @@ class PlayerPoolController {
         return null;
       }
 
+      // The active index may have moved on while the URI was resolving. A
+      // neighbor still inside the +/-1 window must NOT auto-play, otherwise a
+      // rapid swipe leaves two videos playing at once and competing for the
+      // remote stream. Only the genuinely focused slot gets sound + playback.
+      final shouldPlay = autoPlay && _activeIndex == index && !_disposed;
       _slots[index] = handle;
-      await handle.setVolume(autoPlay ? _volume : 0);
-      await handle.open(uri, play: autoPlay);
-      if (!autoPlay) {
+      await handle.setVolume(shouldPlay ? _volume : 0);
+      await handle.open(uri, play: shouldPlay);
+      if (!shouldPlay) {
         await handle.pause();
       }
       return handle;
