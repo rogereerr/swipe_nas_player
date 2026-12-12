@@ -766,7 +766,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                     _showAllRecursive = false;
                   }),
                   child: Text(
-                    parts[i],
+                    _decodeForDisplay(parts[i]),
                     style: style,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -1602,6 +1602,19 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   }
 }
 
+/// Decode percent-encoded names for display only. Old WebDAV indexes may
+/// still contain %E6%9D%8F... paths; decoding at render time avoids needing a
+/// full rescan just to read Chinese folder/video names.
+String _decodeForDisplay(String value) {
+  if (!value.contains('%')) return value;
+  try {
+    final decoded = Uri.decodeFull(value);
+    return decoded.isEmpty ? value : decoded;
+  } on FormatException {
+    return value;
+  }
+}
+
 class _FolderEntry {
   const _FolderEntry({
     required this.path,
@@ -1643,7 +1656,7 @@ class _FolderCard extends StatelessWidget {
               Icon(Icons.folder_rounded, size: 28, color: scheme.primary),
               const SizedBox(height: 8),
               Text(
-                entry.name,
+                _decodeForDisplay(entry.name),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -1910,7 +1923,7 @@ class _MediaCardState extends ConsumerState<_MediaCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    widget.item.title,
+                    _decodeForDisplay(widget.item.title),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(

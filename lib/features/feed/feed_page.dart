@@ -746,13 +746,22 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
     return '$m:$s';
   }
 
+  String _decodeForDisplay(String value) {
+    if (!value.contains('%')) return value;
+    try {
+      return Uri.decodeFull(value);
+    } on FormatException {
+      return value;
+    }
+  }
+
   String _folderLabel(String relativePath) {
     final parts = relativePath
         .split('/')
         .where((s) => s.isNotEmpty)
         .toList(growable: false);
     if (parts.length < 2) return '';
-    return parts[parts.length - 2];
+    return _decodeForDisplay(parts[parts.length - 2]);
   }
 
   @override
@@ -771,7 +780,7 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
 
     final mediaContent = widget.isAudioOnly
         ? _AudioOnlyStage(
-            title: widget.item.title,
+            title: _decodeForDisplay(widget.item.title),
             isPlaying: isPlaying,
             position: currentPos,
             duration: totalDur,
@@ -793,7 +802,7 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      widget.item.title,
+                      _decodeForDisplay(widget.item.title),
                       style: const TextStyle(color: Colors.white70),
                     ),
                   ],
@@ -885,9 +894,9 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
                 Builder(
                   builder: (context) {
                     final folder = _folderLabel(widget.item.relativePath);
-                    final label = folder.isEmpty
-                        ? widget.item.title
-                        : '[$folder] ${widget.item.title}';
+                    final title = _decodeForDisplay(widget.item.title);
+                    final label =
+                        folder.isEmpty ? title : '[$folder] $title';
                     return Text(
                       label,
                       maxLines: 2,

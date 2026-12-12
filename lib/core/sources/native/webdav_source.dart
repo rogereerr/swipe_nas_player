@@ -79,9 +79,11 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     // the raw href and must decode percent sequences ourselves. Otherwise
     // Chinese filenames show up as @%E5%B0%8F%E6%9C%A8... instead of @小木...
     path = _decodeXmlEntities(path);
-    if (!usedParsedPath) {
-      path = _decodePercentSafely(path);
-    }
+    // Synology double-encodes many hrefs (%25E6%259D%258F...). Uri.path
+    // decodes only one layer, so decode once more to store a readable path.
+    // Safe even if the name contains a literal '%': _decodePercentSafely
+    // returns the original value on FormatException.
+    path = _decodePercentSafely(path);
     final rootPath = _rootUri.path;
     final prefix = rootPath.endsWith('/') ? rootPath : '$rootPath/';
     if (path.startsWith(prefix)) path = path.substring(prefix.length);
