@@ -76,4 +76,37 @@ void main() {
     expect(resp.statusCode, HttpStatus.requestedRangeNotSatisfiable);
     expect(resp.headers['content-range'], 'bytes */1024');
   });
+
+  test('caps open-ended Range to an 8 MB window so a paused player '
+      'cannot make the proxy download the whole file', () async {
+    // 9 MB source: an open-ended `bytes=0-` must be served as a single
+    // 8 MB chunk instead of streaming the entire 9 MB in one response.
+    final big = Uint8List(9 * 1024 * 1024);
+    final bigProxy = SmbStreamProxy(
+      resolver: (sourceId, path) async =>
+          MemoryByteSource(big, contentType: 'video/mp4'),
+    );
+    await bigProxy.start();
+    final bigClient = http.Client();
+    try {
+      final uri = bigProxy.buildStreamUri(
+        sourceId: 'nas_1',
+        relativePath: 'movie.mp4',
+      );
+      final resp = await bigClient.get(
+        uri,
+        headers: {'Range': 'bytes=0-'},
+      );
+      expect(resp.statusCode, HttpStatus.partialContent);
+      // Content-Range must advertise the capped window, not the file end.
+      expect(
+        resp.headers['content-range'],
+        'bytes 0-${8 * 1024 * 1024 - 1}/${9 * 1024 * 1024}',
+      );
+      expect(resp.bodyBytes.length, 8 * 1024 * 1024);
+    } finally {
+      bigClient.close();
+      await bigProxy.stop();
+    }
+  });
 }

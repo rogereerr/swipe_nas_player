@@ -142,7 +142,21 @@ class SmbStreamProxy {
         return;
       }
 
-      final (start, endInclusive) = parsed;
+      final (start, endRequested) = parsed;
+      // libmpv typically issues an open-ended `Range: bytes=N-` and expects a
+      // continuous stream. Answering that with the real end-of-file makes this
+      // proxy pull the ENTIRE (often ~700 MB) file in a single response. Paired
+      // with the un-throttled write below, pausing playback (or leaving the feed
+      // page) stops libmpv from consuming but NOT the proxy from downloading —
+      // the phone keeps showing tens of MB/s until the app is killed.
+      //
+      // Cap every single response to an 8 MB window. libmpv will simply issue
+      // the next Range request when it needs more, which is standard HTTP
+      // byte-serving behaviour and keeps bandwidth tied to actual playback.
+      const maxRangeChunk = 8 * 1024 * 1024;
+      final endInclusive = endRequested > start + maxRangeChunk - 1
+          ? start + maxRangeChunk - 1
+          : endRequested;
       final contentLength = endInclusive - start + 1;
       response.statusCode = HttpStatus.partialContent;
       response.headers.set(
@@ -176,21 +190,22 @@ class SmbStreamProxy {
     Stream<List<int>> source,
     HttpResponse response,
   ) async {
-    final subscription = source.listen(
-      response.add,
-      cancelOnError: true,
-    );
+    // addStream() honours back-pressure: it waits for the socket buffer to
+    // drain before pulling the next chunk from the byte source. When the
+    // player pauses (or its connection drops), writes stall and the upstream
+    // Range stream stops advancing instead of buffering the whole remote file.
     try {
-      await subscription.asFuture<void>();
+      await response.addStream(source);
       await response.flush();
       await response.close();
     } on SocketException {
-      await subscription.cancel();
+      // Client disconnected (e.g. user swiped away or paused).
     } on HttpException {
-      await subscription.cancel();
+      // Connection closed mid-stream.
     } catch (_) {
-      await subscription.cancel();
-      rethrow;
+      try {
+        await response.close();
+      } catch (_) {}
     }
   }
 
