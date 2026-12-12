@@ -159,6 +159,33 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     });
   }
 
+  /// Long-pressing a folder enters selection mode with every video under it
+  /// (recursively) selected, so the "delete selected" batch action can remove
+  /// the whole folder in one go through the existing source delete path.
+  void _enterSelectionWithFolder(_FolderEntry folder) {
+    final videos = _videosUnder(folder.path, recursive: true);
+    if (videos.isEmpty) return;
+    setState(() {
+      _selectionMode = true;
+      _selectedItemIds.addAll(videos.map((e) => e.id));
+    });
+  }
+
+  void _toggleFolderSelection(_FolderEntry folder) {
+    final videos = _videosUnder(folder.path, recursive: true);
+    if (videos.isEmpty) return;
+    final allSelected = videos.every((v) => _selectedItemIds.contains(v.id));
+    setState(() {
+      for (final v in videos) {
+        if (allSelected) {
+          _selectedItemIds.remove(v.id);
+        } else {
+          _selectedItemIds.add(v.id);
+        }
+      }
+    });
+  }
+
   void _toggleSelectAllVisible() {
     setState(() {
       if (_allVisibleSelected) {
@@ -784,13 +811,21 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         delegate: SliverChildBuilderDelegate(
           (context, index) {
             final folder = folders[index];
+            final folderItems = _videosUnder(folder.path, recursive: true);
+            final allSelected = folderItems.isNotEmpty &&
+                folderItems.every((v) => _selectedItemIds.contains(v.id));
             return _FolderCard(
               key: ValueKey(folder.path),
               entry: folder,
-              onTap: () => setState(() {
-                _folderPath = folder.path;
-                _showAllRecursive = false;
-              }),
+              selectionMode: _selectionMode,
+              selected: allSelected,
+              onTap: _selectionMode
+                  ? () => _toggleFolderSelection(folder)
+                  : () => setState(() {
+                        _folderPath = folder.path;
+                        _showAllRecursive = false;
+                      }),
+              onLongPress: () => _enterSelectionWithFolder(folder),
             );
           },
           childCount: folders.length,
@@ -1716,49 +1751,75 @@ class _FolderCard extends StatelessWidget {
     super.key,
     required this.entry,
     required this.onTap,
+    this.onLongPress,
+    this.selectionMode = false,
+    this.selected = false,
   });
 
   final _FolderEntry entry;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final bool selectionMode;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final tokens = AppThemeTokens.of(context);
     return Card(
-      color: tokens.cardBackground,
+      color: selected ? scheme.primaryContainer : tokens.cardBackground,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: selected
+            ? BorderSide(color: scheme.primary, width: 2)
+            : BorderSide.none,
+      ),
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.folder_rounded, size: 28, color: scheme.primary),
-              const SizedBox(height: 8),
-              Text(
-                _decodeForDisplay(entry.name),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: scheme.onSurface,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+        onLongPress: onLongPress,
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.folder_rounded, size: 28, color: scheme.primary),
+                  const SizedBox(height: 8),
+                  Text(
+                    _decodeForDisplay(entry.name),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: scheme.onSurface,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${entry.count} 个视频',
+                    style: TextStyle(
+                      color: scheme.onSurface.withValues(alpha: 0.65),
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (selectionMode)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: Icon(
+                  selected ? Icons.check_circle : Icons.circle_outlined,
+                  color: selected ? scheme.primary : scheme.onSurface.withValues(alpha: 0.45),
+                  size: 20,
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                '${entry.count} 个视频',
-                style: TextStyle(
-                  color: scheme.onSurface.withValues(alpha: 0.65),
-                  fontSize: 11,
-                ),
-              ),
-            ],
-          ),
+          ],
         ),
       ),
     );

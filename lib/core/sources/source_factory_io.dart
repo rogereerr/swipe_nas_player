@@ -11,11 +11,14 @@ import 'native/webdav_source.dart';
 /// Native (Android / iOS / Desktop) source registry managing [MediaSource]
 /// instances and the shared singleton [SmbStreamProxy].
 class MediaSourceRegistry {
-  MediaSourceRegistry({required this.vault}) {
+  MediaSourceRegistry({required this.vault, this.webDavHostOverride = ''}) {
     _proxy = SmbStreamProxy(resolver: _resolveSmbByteSource);
   }
 
   final CredentialVault vault;
+
+  /// Current WebDAV host authority override (LAN / Tailscale / empty).
+  final String webDavHostOverride;
   late final SmbStreamProxy _proxy;
   final Map<String, MediaSource> _instances = {};
 
@@ -40,6 +43,7 @@ class MediaSourceRegistry {
           config: config,
           password: password,
           proxy: _proxy,
+          hostOverride: webDavHostOverride,
         );
     }
     _instances[config.id] = created;

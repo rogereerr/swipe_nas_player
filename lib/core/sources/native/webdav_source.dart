@@ -19,12 +19,19 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     required this.config,
     required this.password,
     required this.proxy,
+    this.hostOverride = '',
   });
 
   @override
   final SourceConfig config;
   final String password;
   final SmbStreamProxy proxy;
+
+  /// Optional host authority override (e.g. switching between LAN and
+  /// Tailscale). Only scheme/host/port are swapped; the configured path stays
+  /// identical so no source needs to be re-added. Empty means use the stored
+  /// address verbatim.
+  final String hostOverride;
   final http.Client _client = http.Client();
   // Reuse byte sources across HTTP Range requests. Otherwise every small
   // Range request from libmpv creates a new instance and repeats a HEAD
@@ -40,7 +47,19 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
   @override
   MediaSourceType get type => MediaSourceType.webdav;
 
-  Uri get _rootUri => Uri.parse(config.rootPath.trim());
+  Uri get _rootUri {
+    final base = Uri.parse(config.rootPath.trim());
+    final override = hostOverride.trim();
+    if (override.isEmpty) return base;
+    // hostOverride may be a bare host or host:port. Preserve the configured
+    // port for a bare host; use the explicit port when provided.
+    final probe = Uri.tryParse('http://$override');
+    if (probe == null || probe.host.isEmpty) return base;
+    return base.replace(
+      host: probe.host,
+      port: probe.hasPort ? probe.port : base.port,
+    );
+  }
 
   Map<String, String> get _headers => {
         'Authorization':

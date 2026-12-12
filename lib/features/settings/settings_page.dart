@@ -19,6 +19,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   late final TextEditingController _baseUrlCtrl;
   late final TextEditingController _modelCtrl;
   late final TextEditingController _apiKeyCtrl;
+  late final TextEditingController _webDavHostCtrl;
 
   int _cacheBytes = 0;
   bool _testingLlm = false;
@@ -31,6 +32,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     _baseUrlCtrl = TextEditingController(text: llm.baseUrl);
     _modelCtrl = TextEditingController(text: llm.modelName);
     _apiKeyCtrl = TextEditingController(text: llm.apiKey);
+    _webDavHostCtrl =
+        TextEditingController(text: ref.read(appPreferencesProvider).webDavHost);
     _refreshCacheSize();
   }
 
@@ -39,6 +42,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     _baseUrlCtrl.dispose();
     _modelCtrl.dispose();
     _apiKeyCtrl.dispose();
+    _webDavHostCtrl.dispose();
     super.dispose();
   }
 
@@ -268,6 +272,98 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
   }
 
+  /// Pick which host all WebDAV sources resolve to. This only swaps the
+  /// address, not the configured folder path, so no source needs re-adding.
+  Future<void> _openWebDavHostPicker(String current) async {
+    final tokens = AppThemeTokens.of(context);
+    final accent = Theme.of(context).colorScheme.primary;
+    _webDavHostCtrl.text = current;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetCtx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          MediaQuery.of(sheetCtx).viewInsets.bottom + 20,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'WebDAV 访问地址',
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '在家选局域网、外出选 Tailscale，文件夹路径不变，切换后重新扫描一次即可',
+              style: TextStyle(fontSize: 12, color: tokens.mutedText),
+            ),
+            const SizedBox(height: 12),
+            _hostOption(sheetCtx, '跟随媒体库原地址', '', current, accent, Icons.storage_rounded),
+            _hostOption(sheetCtx, '局域网 · 192.168.1.107',
+                WebDavHostPreset.lan.host, current, accent, Icons.home_outlined),
+            _hostOption(sheetCtx, 'Tailscale · 100.109.224.54',
+                WebDavHostPreset.tailscale.host, current, accent, Icons.vpn_key_outlined),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _webDavHostCtrl,
+              decoration: const InputDecoration(
+                labelText: '自定义地址（可含端口，如 100.x.y.z:50045）',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.of(sheetCtx)
+                    .pop(_webDavHostCtrl.text.trim()),
+                icon: const Icon(Icons.check_rounded, size: 18),
+                label: const Text('使用自定义地址'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null) return;
+    await ref.read(appPreferencesProvider.notifier).setWebDavHost(picked);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(picked.isEmpty
+              ? '已恢复媒体库原始地址'
+              : 'WebDAV 地址已切换为 $picked，请重新扫描媒体库使视频地址生效'),
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    }
+  }
+
+  Widget _hostOption(
+    BuildContext ctx,
+    String label,
+    String value,
+    String current,
+    Color accent,
+    IconData icon,
+  ) {
+    final selected = current == value;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon, size: 20, color: selected ? accent : null),
+      title: Text(label, style: const TextStyle(fontSize: 14)),
+      trailing: selected
+          ? Icon(Icons.check_circle_rounded, color: accent, size: 20)
+          : null,
+      onTap: () => Navigator.of(ctx).pop(value),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final prefs = ref.watch(appPreferencesProvider);
@@ -386,7 +482,64 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ],
           ),
 
-          // 2. Playback Cleanup & Cache
+          // 2. Remote access (LAN / Tailscale host switching)
+          _SettingsSectionHeader('远程访问'),
+          _GroupedInsetCard(
+            children: [
+              InkWell(
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(14),
+                  bottom: Radius.circular(14),
+                ),
+                onTap: () => _openWebDavHostPicker(prefs.webDavHost),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.dns_outlined, size: 20, color: accent),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'WebDAV 主机地址',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              prefs.webDavHost.isEmpty
+                                  ? '跟随媒体库原地址'
+                                  : prefs.webDavHost,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: tokens.mutedText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: tokens.mutedText,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+
+          // 3. Playback Cleanup & Cache
           _SettingsSectionHeader(l10n.sectionPlaybackStorage),
           _GroupedInsetCard(
             children: [

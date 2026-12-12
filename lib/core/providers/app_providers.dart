@@ -21,6 +21,22 @@ enum DeleteBehavior {
   permanentWithConfirm,
 }
 
+/// Known WebDAV host presets. `host` is only the authority (host[:port]); the
+/// path of each configured source is kept as-is. An empty host means "use the
+/// address stored in the source" (no override).
+class WebDavHostPreset {
+  const WebDavHostPreset(this.label, this.host);
+
+  final String label;
+  final String host;
+
+  static const lan = WebDavHostPreset('局域网', '192.168.1.107');
+  static const tailscale = WebDavHostPreset('Tailscale', '100.109.224.54');
+  static const custom = WebDavHostPreset('自定义', '');
+
+  static const presets = [lan, tailscale];
+}
+
 /// Application preferences state managed by [AppPreferencesNotifier].
 class AppPreferences {
   const AppPreferences({
@@ -32,6 +48,7 @@ class AppPreferences {
     this.themePreset = AppThemePreset.iosDark,
     this.localeCode = 'system',
     this.autoPlayNext = false,
+    this.webDavHost = '',
     this.llmConfig = const LocalLlmConfig(),
   });
 
@@ -45,6 +62,11 @@ class AppPreferences {
 
   /// When `true`, the feed advances to the next video after one finishes.
   final bool autoPlayNext;
+
+  /// Host override for all WebDAV sources. Empty means use each source's own
+  /// stored address. Switching this lets the user toggle between LAN and
+  /// Tailscale without re-adding sources. See [WebDavHostPreset].
+  final String webDavHost;
   final LocalLlmConfig llmConfig;
 
   AppPreferences copyWith({
@@ -56,6 +78,7 @@ class AppPreferences {
     AppThemePreset? themePreset,
     String? localeCode,
     bool? autoPlayNext,
+    String? webDavHost,
     LocalLlmConfig? llmConfig,
   }) {
     return AppPreferences(
@@ -68,6 +91,7 @@ class AppPreferences {
       themePreset: themePreset ?? this.themePreset,
       localeCode: localeCode ?? this.localeCode,
       autoPlayNext: autoPlayNext ?? this.autoPlayNext,
+      webDavHost: webDavHost ?? this.webDavHost,
       llmConfig: llmConfig ?? this.llmConfig,
     );
   }
@@ -91,6 +115,10 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
       final savedTheme = await vault.readAppPref('theme_preset');
       final savedLocale = await vault.readAppPref('locale_code');
       final savedAutoPlay = await vault.readAppPref('auto_play_next');
+      final savedHost = await vault.readAppPref('webdav_host');
+      if (savedHost != null && savedHost.isNotEmpty) {
+        state = state.copyWith(webDavHost: savedHost);
+      }
       if (savedAutoPlay != null) {
         state = state.copyWith(autoPlayNext: savedAutoPlay == 'true');
       }
@@ -121,6 +149,14 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
 
   void setDeleteBehavior(DeleteBehavior behavior) {
     state = state.copyWith(deleteBehavior: behavior);
+  }
+
+  /// Switch the host used by all WebDAV sources at runtime. Pass '' to use
+  /// each source's own stored address. Persisted so it survives restarts.
+  Future<void> setWebDavHost(String host) async {
+    final normalized = host.trim();
+    state = state.copyWith(webDavHost: normalized);
+    await _savePref('webdav_host', normalized);
   }
 
   void setPrivacyCurtainEnabled(bool enabled) {
@@ -226,7 +262,17 @@ final thumbnailServiceProvider = Provider<ThumbnailService>((ref) {
 
 final mediaSourceRegistryProvider = Provider<MediaSourceRegistry>((ref) {
   final vault = ref.watch(credentialVaultProvider);
-  final registry = MediaSourceRegistry(vault: vault);
+  // Rebuild the whole registry when the WebDAV host preset changes, so every
+  // cached WebDAV source is recreated against the new LAN/Tailscale address.
+  // Watch only the host field so unrelated preference changes don't tear down
+  // live playback sources.
+  final webDavHost = ref.watch(
+    appPreferencesProvider.select((p) => p.webDavHost),
+  );
+  final registry = MediaSourceRegistry(
+    vault: vault,
+    webDavHostOverride: webDavHost,
+  );
   ref.onDispose(registry.dispose);
   return registry;
 });
