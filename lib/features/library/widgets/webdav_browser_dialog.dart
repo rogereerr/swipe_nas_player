@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
@@ -386,7 +385,7 @@ class _WebDavBrowserDialogState extends State<WebDavBrowserDialog> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 12, vertical: 4),
                               itemCount: _entries.length,
-                              separatorBuilder: (_, __) =>
+                              separatorBuilder: (context, index) =>
                                   const Divider(height: 1),
                               itemBuilder: (context, index) {
                                 final entry = _entries[index];
