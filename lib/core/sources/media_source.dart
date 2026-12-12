@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -64,6 +65,12 @@ abstract interface class MediaSource {
 
   /// Resolves a playable URI (local file URI or `127.0.0.1` HTTP Range proxy URL).
   Future<Uri> resolvePlayableUri(MediaItem item);
+
+  /// Returns bytes of a pre-generated sidecar thumbnail stored next to the
+  /// video (e.g. `<video>.jpg` on a NAS), or `null` if the backend has no such
+  /// concept. Default `null` keeps local/SMB/web sources unchanged; WebDAV
+  /// overrides it with a single authenticated HTTP GET.
+  Future<Uint8List?> fetchSidecarBytes(MediaItem item) async => null;
 
   /// Safely moves [item] into `<root>/.swipe_trash/` and returns the new URI.
   Future<String> moveToTrash(MediaItem item);

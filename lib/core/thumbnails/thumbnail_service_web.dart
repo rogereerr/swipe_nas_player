@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
@@ -6,6 +7,7 @@ import '../models/media_item.dart';
 import '../player/video_engine.dart';
 
 typedef ThumbnailUriResolver = Future<Uri?> Function(MediaItem item);
+typedef ThumbnailSidecarResolver = Future<Uint8List?> Function(MediaItem item);
 
 /// Web no-op [ThumbnailService] avoiding `dart:io` filesystem dependencies.
 class ThumbnailService {
@@ -13,6 +15,7 @@ class ThumbnailService {
     required VideoEngine engine,
     this.maxCacheBytes = 500 * 1024 * 1024,
     this.interJobDelay = const Duration(milliseconds: 300),
+    ThumbnailSidecarResolver? sidecarResolver,
   });
 
   final int maxCacheBytes;

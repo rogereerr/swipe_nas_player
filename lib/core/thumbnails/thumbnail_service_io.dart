@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
@@ -15,6 +16,11 @@ import '../sources/native/local_media_bridge.dart';
 /// Callback resolving a playable URI for thumbnail extraction.
 typedef ThumbnailUriResolver = Future<Uri?> Function(MediaItem item);
 
+/// Callback that returns pre-generated sidecar JPEG bytes for [item], or
+/// `null` when unavailable. When provided it is tried before spinning up the
+/// media_kit worker, turning remote thumbnails into a single small HTTP GET.
+typedef ThumbnailSidecarResolver = Future<Uint8List?> Function(MediaItem item);
+
 /// Hybrid single-worker LIFO lazy thumbnail extraction service with `.nomedia`
 /// gallery isolation and a 500 MB LRU disk cache cap.
 ///
@@ -27,11 +33,13 @@ class ThumbnailService {
     required this.engine,
     this.maxCacheBytes = 500 * 1024 * 1024,
     this.interJobDelay = const Duration(milliseconds: 250),
+    this.sidecarResolver,
   });
 
   final VideoEngine engine;
   final int maxCacheBytes;
   final Duration interJobDelay;
+  final ThumbnailSidecarResolver? sidecarResolver;
 
   final ListQueue<_ThumbJob> _queue = ListQueue<_ThumbJob>();
   final Map<String, _ThumbJob> _pendingById = {};
@@ -159,6 +167,24 @@ class ThumbnailService {
       );
       if (ok) return outPath;
     }
+
+    // Pre-generated sidecar (e.g. <video>.jpg next to a NAS file) is by far
+    // the cheapest path: one small HTTP GET, no player open/seek/screenshot.
+    // Any failure falls through to the media_kit worker below.
+    final resolver = sidecarResolver;
+    if (resolver != null && !_disposed) {
+      try {
+        final bytes = await resolver(job.item);
+        if (bytes != null && bytes.isNotEmpty) {
+          final outFile = File(outPath);
+          await outFile.writeAsBytes(bytes, flush: true);
+          return outFile.path;
+        }
+      } catch (_) {
+        // Fall through to frame extraction.
+      }
+    }
+    if (_disposed) return null;
 
     final uri = await job.uriResolver(job.item);
     if (uri == null || _disposed) return null;

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ai/local_llm_client.dart';
 import '../database/database_factory.dart';
+import '../models/media_item.dart';
 import '../player/media_kit_video_engine.dart';
 import '../player/video_engine.dart';
 import '../privacy/credential_vault.dart';
@@ -193,7 +194,27 @@ final localLlmClientProvider = Provider<LocalLlmClient>((ref) {
 
 final thumbnailServiceProvider = Provider<ThumbnailService>((ref) {
   final engine = ref.watch(videoEngineProvider);
-  final service = ThumbnailService(engine: engine);
+  // Remote WebDAV videos can carry a pre-generated `<video>.jpg` sidecar
+  // (generated on the NAS). Resolving it is a single small authenticated GET,
+  // far cheaper than opening/seeking/screenshotting the video itself. Other
+  // source types use the interface default (null) and keep the old path.
+  ThumbnailSidecarResolver sidecarResolver = (item) async {
+    if (item.sourceType != MediaSourceType.webdav) return null;
+    try {
+      final sources = await ref.read(mediaStatsRepositoryProvider).getSources();
+      final config = sources.where((s) => s.id == item.sourceId).firstOrNull;
+      if (config == null) return null;
+      final source =
+          await ref.read(mediaSourceRegistryProvider).getOrCreate(config);
+      return await source.fetchSidecarBytes(item);
+    } catch (_) {
+      return null;
+    }
+  };
+  final service = ThumbnailService(
+    engine: engine,
+    sidecarResolver: sidecarResolver,
+  );
   ref.onDispose(service.dispose);
   return service;
 });

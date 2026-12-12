@@ -219,6 +219,24 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     return proxy.buildStreamUri(sourceId: id, relativePath: item.relativePath);
   }
 
+  /// Fetches a pre-generated sidecar thumbnail (`<video>.jpg` sitting next to
+  /// the video on the NAS) using the same Basic-auth WebDAV client. Returns
+  /// `null` when no sidecar exists (404) or on any network error, so callers
+  /// can transparently fall back to frame extraction.
+  @override
+  Future<Uint8List?> fetchSidecarBytes(MediaItem item) async {
+    try {
+      final sidecar = Uri.parse('${item.uri}.jpg');
+      final response = await _client.get(sidecar, headers: _headers);
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+        return null;
+      }
+      return response.bodyBytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<String> _move(MediaItem item, String targetRelativePath) async {
     final request = http.Request('MOVE', _childUri(item.relativePath))
       ..headers.addAll(_headers)
