@@ -15,8 +15,36 @@ class CredentialVault {
 
   static const _pinHashKey = 'privacy_pin_hash';
   static const _llmApiKeyKey = 'local_llm_api_key';
+  static const _lastWebDavUrlKey = 'last_webdav_url';
+  static const _lastWebDavUserKey = 'last_webdav_user';
+  static const _lastWebDavPwdKey = 'last_webdav_pwd';
 
   String _sourcePwdKey(String sourceId) => 'source_pwd_$sourceId';
+
+  /// Remembers the most recently entered WebDAV server URL, username and
+  /// password so adding another folder source does not require retyping them.
+  /// All three values live in the OS keystore, never in plaintext SQLite.
+  Future<void> saveLastWebDav({
+    required String url,
+    required String username,
+    required String password,
+  }) async {
+    if (url.trim().isEmpty) return;
+    await _storage.write(key: _lastWebDavUrlKey, value: url.trim());
+    await _storage.write(key: _lastWebDavUserKey, value: username.trim());
+    if (password.isNotEmpty) {
+      await _storage.write(key: _lastWebDavPwdKey, value: password);
+    }
+  }
+
+  Future<String?> readLastWebDavUrl() =>
+      _storage.read(key: _lastWebDavUrlKey);
+
+  Future<String?> readLastWebDavUser() =>
+      _storage.read(key: _lastWebDavUserKey);
+
+  Future<String?> readLastWebDavPassword() =>
+      _storage.read(key: _lastWebDavPwdKey);
 
   Future<void> saveSourcePassword(String sourceId, String password) async {
     if (password.isEmpty) {

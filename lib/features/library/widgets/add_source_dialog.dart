@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/models/media_item.dart';
+import '../../../core/privacy/credential_vault.dart';
 import '../../../core/models/source_config.dart';
 import '../../../core/sources/media_source.dart';
 import 'webdav_browser_dialog.dart';
@@ -47,7 +50,10 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
   void initState() {
     super.initState();
     final e = widget.existing;
-    if (e == null) return;
+    if (e == null) {
+      unawaited(_prefillLastWebDav());
+      return;
+    }
     _type = e.type;
     _nameCtrl.text = e.name;
     _userCtrl.text = e.username;
@@ -202,6 +208,25 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
     }
   }
 
+  Future<void> _prefillLastWebDav() async {
+    try {
+      final vault = CredentialVault();
+      final url = await vault.readLastWebDavUrl();
+      if (url == null || url.isEmpty || !mounted) return;
+      final user = await vault.readLastWebDavUser();
+      final pwd = await vault.readLastWebDavPassword();
+      if (!mounted) return;
+      setState(() {
+        _type = MediaSourceType.webdav;
+        _webdavUrlCtrl.text = url;
+        if (user != null) _userCtrl.text = user;
+        if (pwd != null) _passCtrl.text = pwd;
+      });
+    } catch (_) {
+      // Best-effort: no remembered credentials yet, keep empty fields.
+    }
+  }
+
   void _submit() {
     final nowId =
         widget.existing?.id ?? 'src_${DateTime.now().millisecondsSinceEpoch}';
@@ -229,6 +254,12 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
       if (url.isEmpty) return;
       final name =
           _nameCtrl.text.trim().isEmpty ? 'WebDAV' : _nameCtrl.text.trim();
+      // Remember these credentials for the next "add source" flow.
+      unawaited(CredentialVault().saveLastWebDav(
+        url: url,
+        username: _userCtrl.text.trim(),
+        password: _passCtrl.text,
+      ));
       Navigator.of(context).pop(
         AddSourceResult(
           config: SourceConfig(
