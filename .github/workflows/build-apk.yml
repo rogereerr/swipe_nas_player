@@ -41,8 +41,23 @@ jobs:
       - name: Run tests
         run: flutter test
 
+      - name: Prepare fixed signing keystore
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          echo "$SIGNING_KEYSTORE_B64" | base64 -d > android/app/release.jks
+          test -s android/app/release.jks
+          echo "keystore size: $(stat -c%s android/app/release.jks) bytes"
+
       - name: Build split release APKs
-        run: flutter build apk --release --split-per-abi
+        env:
+          SIGNING_KEYSTORE_FILE: ${{ github.workspace }}/android/app/release.jks
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        # versionCode 用 GitHub 构建序号，保证每次发布都严格递增，
+        # 否则相同 versionCode 会干扰覆盖安装/系统版本判断。
+        run: flutter build apk --release --split-per-abi --build-number=${{ github.run_number }}
 
       - name: Upload arm64-v8a APK
         uses: actions/upload-artifact@v4
