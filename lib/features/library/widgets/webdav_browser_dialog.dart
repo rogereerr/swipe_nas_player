@@ -103,7 +103,10 @@ class _WebDavBrowserDialogState extends State<WebDavBrowserDialog> {
   String _decodePercentSafely(String value) {
     try {
       return Uri.decodeFull(value);
-    } on FormatException {
+    } catch (_) {
+      // Uri.decodeFull throws ArgumentError on non-ASCII input (e.g. an
+      // already-decoded Chinese folder name) and FormatException on a
+      // malformed %XX. Keep the original on either so browsing never crashes.
       return value;
     }
   }
@@ -119,14 +122,17 @@ class _WebDavBrowserDialogState extends State<WebDavBrowserDialog> {
   /// entities and Synology's double percent-encoding).
   String _displayName(String hrefRaw) {
     var raw = hrefRaw.replaceAll(RegExp(r'<!\[CDATA\[|\]\]>'), '');
-    // tryParse + sanitize so a malformed `%xx` never throws.
+    // Uri.path already decodes a single %XX layer into UTF-8 (Chinese chars).
+    // Calling decodeFull again on that result throws ArgumentError
+    // ("Illegal percent encoding in URI"), which is what crashed the browser.
     final parsed = Uri.tryParse(_sanitizePercents(raw));
     var path = (parsed != null && parsed.path.isNotEmpty) ? parsed.path : raw;
     path = _decodeEntities(path);
-    path = _decodePercentSafely(path);
-    // Second decode handles Synology's double percent-encoding; guard again
-    // in case the first decode exposed a literal `%` (e.g. `100%`).
-    path = _decodePercentSafely(_sanitizePercents(path));
+    // Only decode another layer if a well-formed %XX still remains — that is
+    // Synology's double-encoding. decodeFull is guarded so it never throws.
+    if (RegExp(r'%[0-9A-Fa-f]{2}').hasMatch(path)) {
+      path = _decodePercentSafely(path);
+    }
     final segments = path.split('/').where((s) => s.isNotEmpty).toList();
     return segments.isEmpty ? '/' : segments.last;
   }
