@@ -57,18 +57,13 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         # versionCode 用 GitHub 构建序号，保证每次发布都严格递增，
         # 否则相同 versionCode 会干扰覆盖安装/系统版本判断。
-        run: flutter build apk --release --split-per-abi --build-number=${{ github.run_number }}
+        # 只构建 arm64-v8a：用户的设备均为 64 位，32 位 armeabi-v7a 用不上，
+        # 省去其编译时间与产物体积。
+        run: flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }}
 
       - name: Upload arm64-v8a APK
         uses: actions/upload-artifact@v4
         with:
           name: swipe-nas-player-arm64-v8a-apk
           path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-          if-no-files-found: error
-
-      - name: Upload armeabi-v7a APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: swipe-nas-player-armeabi-v7a-apk
-          path: build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
           if-no-files-found: error
