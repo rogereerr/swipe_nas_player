@@ -47,22 +47,27 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
             'Basic ${base64.encode(utf8.encode('${config.username}:$password'))}',
       };
 
-  Uri _childUri(String relativePath) {
+  /// Build an absolute WebDAV URI from already-decoded path segments.
+  /// Each segment is percent-encoded independently with [Uri.encodeComponent],
+  /// so reserved characters in real file/folder names (`#`, `?`, `@`, spaces,
+  /// Chinese, literal `%`) can never be parsed as URL syntax. In particular a
+  /// folder like `录播#小彤叹气` must be sent as `%23`; string-concatenating the
+  /// decoded path into Uri.parse made `#` a fragment and truncated the request
+  /// to `录播`, which returns HTTP 404 and aborts the whole scan of large
+  /// folders (e.g. the restore/ share).
+  Uri _uriForSegments(Iterable<String> decodedSegments) {
     final root = _rootUri;
-    // Build the path from the normalized (decoded) root, then let Uri.parse
-    // encode it exactly once. Uri.replace(path:) would re-encode an already
-    // percent-encoded root (%xx -> %25xx), turning a Chinese folder into a
-    // duplicated/404 path. Preserve scheme/host/port/userinfo from the root.
-    final base = _normalizedRootPath;
-    final clean = relativePath.split('/').where((s) => s.isNotEmpty).join('/');
-    final fullPath = clean.isEmpty ? '$base/' : '$base/$clean';
-    // A filename may contain a literal '%' (e.g. "100%"). Escape stray ones
-    // so Uri.parse never throws "Illegal percent encoding in URI".
-    final safePath =
-        fullPath.replaceAllMapped(RegExp(r'%(?![0-9a-fA-F]{2})'), (_) => '%25');
+    final segs = decodedSegments.where((s) => s.isNotEmpty).toList();
+    final encodedPath =
+        segs.isEmpty ? '/' : '/${segs.map(Uri.encodeComponent).join('/')}';
     final port = root.hasPort ? ':${root.port}' : '';
-    return Uri.parse('${root.scheme}://${root.host}$port$safePath');
+    return Uri.parse('${root.scheme}://${root.host}$port$encodedPath');
   }
+
+  Uri _childUri(String relativePath) => _uriForSegments([
+        _normalizedRootPath,
+        ...relativePath.split('/'),
+      ]);
 
   String _decodeXmlEntities(String value) => value
       .replaceAll('&amp;', '&')
@@ -126,24 +131,40 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
   }
 
   Future<String> _propfindBody(String relativePath, String depth) async {
-    final request = http.Request('PROPFIND', _childUri(relativePath))
-      ..headers.addAll(_headers)
-      ..headers['Depth'] = depth
-      ..headers['Content-Type'] = 'application/xml';
-    final response = await _client.send(request);
-    final body = await response.stream.bytesToString();
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      final hint = response.statusCode == 401
-          ? '（认证失败：请确认用户名与密码已填写且正确）'
-          : response.statusCode == 404
-              ? '（路径不存在：请检查 WebDAV 地址）'
-              : response.statusCode == 405
-                  ? '（服务端未启用 WebDAV）'
-                  : '';
-      throw UnsupportedError(
-          'WebDAV PROPFIND 失败：HTTP ${response.statusCode}$hint');
+    // Large shares issue thousands of sequential PROPFINDs; a transient 5xx or
+    // dropped connection must not abort the whole scan. Retry a few times with
+    // backoff, but never retry deterministic auth/path errors.
+    const maxAttempts = 3;
+    Object? lastError;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        final request = http.Request('PROPFIND', _childUri(relativePath))
+          ..headers.addAll(_headers)
+          ..headers['Depth'] = depth
+          ..headers['Content-Type'] = 'application/xml';
+        final response = await _client.send(request);
+        final body = await response.stream.bytesToString();
+        final code = response.statusCode;
+        if (code >= 200 && code < 300) return body;
+
+        final retryable = code == 408 || code == 429 || code >= 500;
+        final hint = code == 401
+            ? '（认证失败：请确认用户名与密码已填写且正确）'
+            : code == 404
+                ? '（路径不存在：请检查 WebDAV 地址）'
+                : code == 405
+                    ? '（服务端未启用 WebDAV）'
+                    : '';
+        lastError = UnsupportedError('WebDAV PROPFIND 失败：HTTP $code$hint');
+        if (!retryable) break;
+      } catch (e) {
+        lastError = e; // network error (socket/timeout) — retry below
+      }
+      if (attempt < maxAttempts - 1) {
+        await Future<void>.delayed(Duration(milliseconds: 200 * (attempt + 1)));
+      }
     }
-    return body;
+    throw lastError ?? UnsupportedError('WebDAV PROPFIND 失败');
   }
 
   Iterable<Match> _responses(String body) => RegExp(
@@ -311,12 +332,11 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
 
   /// Builds the WebDAV URI for a path inside the preview folder.
   /// [relativePath] is `swipe_nas_player预览/<video name>.jpg`.
-  Uri _previewUri(String relativePath) {
-    final root = _rootUri;
-    final base = root.path.endsWith('/') ? root.path : '${root.path}/';
-    final clean = relativePath.split('/').where((s) => s.isNotEmpty).join('/');
-    return root.replace(path: '$base$kLocalPreviewFolderName/$clean');
-  }
+  Uri _previewUri(String relativePath) => _uriForSegments([
+        _normalizedRootPath,
+        kLocalPreviewFolderName,
+        ...relativePath.split('/'),
+      ]);
 
   Future<String> _move(MediaItem item, String targetRelativePath) async {
     final request = http.Request('MOVE', _childUri(item.relativePath))
