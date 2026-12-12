@@ -18,7 +18,7 @@ class PreviewLaunchResult {
 /// Launches a **detached** headless worker process that batch-generates
 /// `swipe_nas_player预览/<video>.jpg` sidecars for every local video.
 ///
-/// `ProcessStartMode.detachedWindows` makes the child independent of the app:
+/// `ProcessStartMode.detached` makes the child independent of the app:
 /// closing the Flutter app leaves the worker running to completion.
 class PreviewLauncher {
   const PreviewLauncher();
@@ -91,7 +91,7 @@ class PreviewLauncher {
         workerExe.path,
         <String>[configPath],
         workingDirectory: exeDir,
-        mode: ProcessStartMode.detachedWindows,
+        mode: ProcessStartMode.detached,
       );
     } catch (e) {
       return PreviewLaunchResult(
