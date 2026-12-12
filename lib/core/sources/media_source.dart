@@ -78,6 +78,14 @@ abstract interface class MediaSource {
   /// all other sources return `null` and keep the frame-extraction path.
   Future<Uint8List?> fetchSidecarBytes(MediaItem item);
 
+  /// Returns true when at least one pre-generated preview exists for [items].
+  /// Backends without pre-generated previews keep the default `false`.
+  Future<bool> previewsAvailable(List<MediaItem> items) async => false;
+
+  /// Asks the backend to start generating missing previews (e.g. notify the
+  /// NAS trigger service). Returns true when the request was accepted.
+  Future<bool> requestPreviewGeneration() async => false;
+
   /// Safely moves [item] into `<root>/.swipe_trash/` and returns the new URI.
   Future<String> moveToTrash(MediaItem item);
 

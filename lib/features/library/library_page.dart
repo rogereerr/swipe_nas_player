@@ -539,6 +539,19 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           _showSnack('已开始后台生成 $queued 个预览图（放在各视频旁的 swipe_nas_player预览 文件夹）');
         }
       }
+
+      // WebDAV source: probe one preview; if the NAS folder has none, ask the
+      // NAS-side trigger service to generate 1920x1080 previews in background.
+      // Idempotent on the NAS side, so repeat scans are safe.
+      if (config.type == MediaSourceType.webdav && discovered.isNotEmpty) {
+        final hasPreview = await source.previewsAvailable(discovered);
+        if (!hasPreview) {
+          final accepted = await source.requestPreviewGeneration();
+          if (accepted && mounted) {
+            _showSnack('已通知 NAS 后台生成预览图，稍后重新进入即可看到');
+          }
+        }
+      }
     } catch (e) {
       _showSnack('扫描失败：$e');
     } finally {

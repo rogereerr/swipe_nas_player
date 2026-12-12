@@ -166,6 +166,8 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
         // root PROPFIND includes its own href, which otherwise recurses forever.
         if (rel == relativeDir) continue;
         if (rel.startsWith('.')) continue;
+        // Skip generated preview sidecar folders during discovery.
+        if (rel.split('/').contains(kLocalPreviewFolderName)) continue;
         if (!visitedDirs.add(rel)) continue;
         dirs.add(rel);
         continue;
@@ -219,14 +221,20 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     return proxy.buildStreamUri(sourceId: id, relativePath: item.relativePath);
   }
 
-  /// Fetches a pre-generated sidecar thumbnail (`<video>.jpg` sitting next to
-  /// the video on the NAS) using the same Basic-auth WebDAV client. Returns
-  /// `null` when no sidecar exists (404) or on any network error, so callers
-  /// can transparently fall back to frame extraction.
+  /// Fetches a pre-generated full-size preview JPEG using the same
+  /// Basic-auth WebDAV client. Previews live in a dedicated
+  /// `swipe_nas_player预览/` sub-folder next to each video, named after the
+  /// full video file name (e.g. `a.mp4.jpg`), so they never pollute the video
+  /// listing. Returns `null` when absent (404) or on any network error, so
+  /// callers transparently fall back to frame extraction.
   @override
   Future<Uint8List?> fetchSidecarBytes(MediaItem item) async {
     try {
-      final sidecar = Uri.parse('${item.uri}.jpg');
+      final rel = item.relativePath;
+      final dir = p.dirname(rel);
+      final name = '${p.basename(rel)}.jpg';
+      final previewRel = dir == '.' ? name : '$dir/$name';
+      final sidecar = _previewUri(previewRel);
       final response = await _client.get(sidecar, headers: _headers);
       if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
         return null;
@@ -235,6 +243,53 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     } catch (_) {
       return null;
     }
+  }
+
+  @override
+  Future<bool> previewsAvailable(List<MediaItem> items) async {
+    for (final item in items.take(5)) {
+      final rel = item.relativePath;
+      final dir = p.dirname(rel);
+      final name = '${p.basename(rel)}.jpg';
+      final previewRel = dir == '.' ? name : '$dir/$name';
+      try {
+        final response = await _client.head(_previewUri(previewRel),
+            headers: _headers);
+        if (response.statusCode == 200) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  /// Notifies the small Python trigger service running on the NAS (same host
+  /// as WebDAV, port 50046) to generate previews in the background. The
+  /// service is idempotent and resolves the WebDAV path to the real folder.
+  @override
+  Future<bool> requestPreviewGeneration() async {
+    final root = _rootUri;
+    final trigger = root.replace(port: 50046, path: '/generate');
+    try {
+      final response = await _client.post(
+        trigger,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'path': root.path,
+          'token': 'swipe-preview-2026',
+        }),
+      );
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Builds the WebDAV URI for a path inside the preview folder.
+  /// [relativePath] is `swipe_nas_player预览/<video name>.jpg`.
+  Uri _previewUri(String relativePath) {
+    final root = _rootUri;
+    final base = root.path.endsWith('/') ? root.path : '${root.path}/';
+    final clean = relativePath.split('/').where((s) => s.isNotEmpty).join('/');
+    return root.replace(path: '$base$kLocalPreviewFolderName/$clean');
   }
 
   Future<String> _move(MediaItem item, String targetRelativePath) async {
