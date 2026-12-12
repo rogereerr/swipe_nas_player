@@ -21,20 +21,17 @@ enum DeleteBehavior {
   permanentWithConfirm,
 }
 
-/// Known WebDAV host presets. `host` is only the authority (host[:port]); the
-/// path of each configured source is kept as-is. An empty host means "use the
-/// address stored in the source" (no override).
+/// Labels for the WebDAV host shortcut buttons. The actual addresses are
+/// entered by the user in Settings and persisted in [AppPreferences] — no
+/// private LAN/Tailscale addresses are bundled in this public source tree.
 class WebDavHostPreset {
-  const WebDavHostPreset(this.label, this.host);
+  const WebDavHostPreset(this.label);
 
   final String label;
-  final String host;
 
-  static const lan = WebDavHostPreset('局域网', '192.168.1.107');
-  static const tailscale = WebDavHostPreset('Tailscale', '100.109.224.54');
-  static const custom = WebDavHostPreset('自定义', '');
-
-  static const presets = [lan, tailscale];
+  static const lan = WebDavHostPreset('局域网');
+  static const tailscale = WebDavHostPreset('Tailscale');
+  static const custom = WebDavHostPreset('自定义');
 }
 
 /// Application preferences state managed by [AppPreferencesNotifier].
@@ -49,6 +46,9 @@ class AppPreferences {
     this.localeCode = 'system',
     this.autoPlayNext = false,
     this.webDavHost = '',
+    this.webDavLanHost = '',
+    this.webDavTailscaleHost = '',
+    this.previewToken = '',
     this.llmConfig = const LocalLlmConfig(),
   });
 
@@ -64,9 +64,17 @@ class AppPreferences {
   final bool autoPlayNext;
 
   /// Host override for all WebDAV sources. Empty means use each source's own
-  /// stored address. Switching this lets the user toggle between LAN and
-  /// Tailscale without re-adding sources. See [WebDavHostPreset].
+  /// stored address. See [WebDavHostPreset].
   final String webDavHost;
+
+  /// User-configured shortcut addresses for the LAN / Tailscale buttons.
+  /// Empty by default so no private address ships in the public source.
+  final String webDavLanHost;
+  final String webDavTailscaleHost;
+
+  /// Shared secret sent to the NAS-side preview trigger service. Empty means
+  /// no secret is bundled and preview auto-generation is disabled.
+  final String previewToken;
   final LocalLlmConfig llmConfig;
 
   AppPreferences copyWith({
@@ -79,6 +87,9 @@ class AppPreferences {
     String? localeCode,
     bool? autoPlayNext,
     String? webDavHost,
+    String? webDavLanHost,
+    String? webDavTailscaleHost,
+    String? previewToken,
     LocalLlmConfig? llmConfig,
   }) {
     return AppPreferences(
@@ -92,6 +103,9 @@ class AppPreferences {
       localeCode: localeCode ?? this.localeCode,
       autoPlayNext: autoPlayNext ?? this.autoPlayNext,
       webDavHost: webDavHost ?? this.webDavHost,
+      webDavLanHost: webDavLanHost ?? this.webDavLanHost,
+      webDavTailscaleHost: webDavTailscaleHost ?? this.webDavTailscaleHost,
+      previewToken: previewToken ?? this.previewToken,
       llmConfig: llmConfig ?? this.llmConfig,
     );
   }
@@ -116,8 +130,20 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
       final savedLocale = await vault.readAppPref('locale_code');
       final savedAutoPlay = await vault.readAppPref('auto_play_next');
       final savedHost = await vault.readAppPref('webdav_host');
+      final savedLanHost = await vault.readAppPref('webdav_lan_host');
+      final savedTsHost = await vault.readAppPref('webdav_tailscale_host');
+      final savedToken = await vault.readAppPref('preview_token');
       if (savedHost != null && savedHost.isNotEmpty) {
         state = state.copyWith(webDavHost: savedHost);
+      }
+      if (savedLanHost != null && savedLanHost.isNotEmpty) {
+        state = state.copyWith(webDavLanHost: savedLanHost);
+      }
+      if (savedTsHost != null && savedTsHost.isNotEmpty) {
+        state = state.copyWith(webDavTailscaleHost: savedTsHost);
+      }
+      if (savedToken != null && savedToken.isNotEmpty) {
+        state = state.copyWith(previewToken: savedToken);
       }
       if (savedAutoPlay != null) {
         state = state.copyWith(autoPlayNext: savedAutoPlay == 'true');
@@ -157,6 +183,27 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
     final normalized = host.trim();
     state = state.copyWith(webDavHost: normalized);
     await _savePref('webdav_host', normalized);
+  }
+
+  /// Persist the user's LAN shortcut address (authority only, may include port).
+  Future<void> setWebDavLanHost(String host) async {
+    final normalized = host.trim();
+    state = state.copyWith(webDavLanHost: normalized);
+    await _savePref('webdav_lan_host', normalized);
+  }
+
+  /// Persist the user's Tailscale shortcut address (authority only).
+  Future<void> setWebDavTailscaleHost(String host) async {
+    final normalized = host.trim();
+    state = state.copyWith(webDavTailscaleHost: normalized);
+    await _savePref('webdav_tailscale_host', normalized);
+  }
+
+  /// Persist the shared secret for the NAS preview trigger service.
+  Future<void> setPreviewToken(String token) async {
+    final normalized = token.trim();
+    state = state.copyWith(previewToken: normalized);
+    await _savePref('preview_token', normalized);
   }
 
   void setPrivacyCurtainEnabled(bool enabled) {
@@ -269,9 +316,13 @@ final mediaSourceRegistryProvider = Provider<MediaSourceRegistry>((ref) {
   final webDavHost = ref.watch(
     appPreferencesProvider.select((p) => p.webDavHost),
   );
+  final previewToken = ref.watch(
+    appPreferencesProvider.select((p) => p.previewToken),
+  );
   final registry = MediaSourceRegistry(
     vault: vault,
     webDavHostOverride: webDavHost,
+    previewToken: previewToken,
   );
   ref.onDispose(registry.dispose);
   return registry;

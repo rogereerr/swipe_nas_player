@@ -11,7 +11,11 @@ import 'native/webdav_source.dart';
 /// Native (Android / iOS / Desktop) source registry managing [MediaSource]
 /// instances and the shared singleton [SmbStreamProxy].
 class MediaSourceRegistry {
-  MediaSourceRegistry({required this.vault, this.webDavHostOverride = ''}) {
+  MediaSourceRegistry({
+    required this.vault,
+    this.webDavHostOverride = '',
+    this.previewToken = '',
+  }) {
     _proxy = SmbStreamProxy(resolver: _resolveSmbByteSource);
   }
 
@@ -19,6 +23,10 @@ class MediaSourceRegistry {
 
   /// Current WebDAV host authority override (LAN / Tailscale / empty).
   final String webDavHostOverride;
+
+  /// Shared secret forwarded to the NAS preview trigger service. Empty means
+  /// the feature is unconfigured; no secret is stored in source code.
+  final String previewToken;
   late final SmbStreamProxy _proxy;
   final Map<String, MediaSource> _instances = {};
 
@@ -44,6 +52,7 @@ class MediaSourceRegistry {
           password: password,
           proxy: _proxy,
           hostOverride: webDavHostOverride,
+          previewToken: previewToken,
         );
     }
     _instances[config.id] = created;

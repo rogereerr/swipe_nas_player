@@ -20,6 +20,7 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     required this.password,
     required this.proxy,
     this.hostOverride = '',
+    this.previewToken = '',
   });
 
   @override
@@ -32,6 +33,11 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
   /// identical so no source needs to be re-added. Empty means use the stored
   /// address verbatim.
   final String hostOverride;
+
+  /// Shared secret for the NAS preview trigger service, supplied by the user
+  /// in Settings. Empty means the request will likely be rejected by the
+  /// service; no token is ever bundled in source code.
+  final String previewToken;
   final http.Client _client = http.Client();
   // Reuse byte sources across HTTP Range requests. Otherwise every small
   // Range request from libmpv creates a new instance and repeats a HEAD
@@ -334,6 +340,9 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
   /// service is idempotent and resolves the WebDAV path to the real folder.
   @override
   Future<bool> requestPreviewGeneration() async {
+    // No token configured in Settings -> the NAS service would reject the
+    // request anyway. Skip it entirely (no secret is hardcoded anywhere).
+    if (previewToken.trim().isEmpty) return false;
     final root = _rootUri;
     final trigger = root.replace(port: 50046, path: '/generate');
     try {
@@ -342,7 +351,7 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'path': root.path,
-          'token': 'swipe-preview-2026',
+          'token': previewToken,
         }),
       );
       return response.statusCode == 200;

@@ -184,7 +184,7 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('请先填 WebDAV 地址，例如 http://192.168.1.107:50045'),
+            content: Text('请先填 WebDAV 地址，例如 http://192.168.x.x:5005'),
           ),
         );
       }
@@ -494,7 +494,7 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
                         controller: _webdavUrlCtrl,
                         decoration: const InputDecoration(
                           labelText: 'WebDAV 地址 *',
-                          hintText: 'http://192.168.1.107:50045',
+                          hintText: 'http://192.168.x.x:5005',
                           border: OutlineInputBorder(),
                         ),
                       ),

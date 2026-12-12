@@ -1,46 +1,51 @@
-# Swipe NAS Player
+# Swipe NAS Player（改造版）
 
-开源、纯离线优先、跨平台（Android / iOS / 平板 / Chrome 预览）的本地与局域网 NAS 短视频滑动播放器，支持像刷抖音一样流畅浏览本地文件夹与 SMB 共享中的大体积视频，内置防误删待清理箱、冷热数据硬盘瘦身助手、防社死隐私保护及本地大模型（Ollama / LM Studio / vLLM）扩展底座。
+> ** Semantic version:** `1.1.0` · 跨平台（Android / Windows）抖音式 NAS / 本地视频滑动播放器
+>
+> 本项目是 [`youppos/swipe_nas_player`](https://github.com/youppos/swipe_nas_player) 的**二次改造分支**，在原项目基础上做了大量面向个人 NAS 使用场景的增强。**版权与开源协议仍归原作者所有，详见文末声明。**
 
-## 核心特性
+## 与原项目的关系
 
-- **纯离线、隐私优先**：无广告、无遥测、无公网上传；SMB 密码与 AI Key 均通过系统级 Keystore / Keychain 加密存储。
-- **多数据源直连**：
-  - 本地指定目录递归扫描（过滤隐藏目录与 `.swipe_trash`）。
-  - 局域网 **SMB v2/v3** 直连：内置 `127.0.0.1` 随机端口 + Token 校验的本地 HTTP `Range` 流式代理（完整支持 `200`/`206`/`416`），让 `media_kit` (`libmpv`) 在 Android / iOS 上丝滑拖动进度条。
-  - 预留 WebDAV 数据源接口（v1.1 扩展）。
-- **抖音式沉浸刷片体验与 3 实例池防 OOM**：
-  - 严格维护 `[prev, current, next]` 最多 3 个活跃播放器实例，划出窗口立即释放解码器内存，下一个视频静默预缓冲首帧。
-  - 播放模式：顺序播放、列表循环、单片循环、无重复随机洗牌（预留本地推荐加权模式）。
-  - 全套手势：单击暂停/播放、双击红心收藏、水平拖动进度 HUD、右侧区域长按上下拖动 `0.5x ~ 5.0x` 无级变速、双指缩放与平移。
-- **边刷边清理（防误删）与硬盘瘦身助手**：
-  - 默认删除移入同源根目录 `.swipe_trash/` 待清理箱（支持撤销、恢复与一键清空腾空间），也可在设置中切换为二次确认彻底物理删除。
-  - Drift (SQLite) 精确记录播放次数、最后观看时间与完播率；“硬盘瘦身助手”一键筛出 `0 播放` 或长期未看的冷门大文件，支持批量移入待清理箱或导出待 FFmpeg / HandBrake 转码清单。
-- **瀑布流与隐私封面缓存**：
-  - 响应式适配手机（底部导航 + 2 列）与平板/宽屏（侧边 `NavigationRail` + 3~5 列）。
-  - 单并发 LIFO 懒加载封面提取，自动写入 `.nomedia` 隔绝系统相册，并执行 **500 MB LRU** 容量自动淘汰。
-- **防社死隐私保护**：
-  - 切后台自动暂停并覆盖全屏高斯模糊隐私遮罩，Android 原生支持 `FLAG_SECURE` 防截屏与多任务卡片偷窥。
-  - 支持应用 PIN 码与指纹/面容（`local_auth`）解锁。
-- **Phase 2 本地大模型（BYOK）底座**：
-  - 支持配置局域网 OpenAI 兼容接口（Ollama / LM Studio / vLLM），实现连通性测试与带限流延时的视觉自动打标扩展。
+- **上游项目**：[youppos/swipe_nas_player](https://github.com/youppos/swipe_nas_player)，由 `youppos` 以 **GPL-3.0** 协议开源。
+- **本分支性质**：个人使用目的的 fork，改造内容集中在 WebDAV 数据源、预览图链路、删除策略、跨网络访问与双端构建产物上。
+- **声明**：本项目**无意与原作者竞争或冒名**。若原作者 `youppos` 提出任何删除、更名或停止分发的要求，我们将**立即删除本仓库及全部 Release 产物**，不作异议。
 
-## 架构说明
+## 我们在原项目基础上做了什么
 
-详细架构请参考 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+在保留上游核心（离线优先、三实例播放器池、隐私保护、待清理箱、本地 LLM 底座等）的前提下，本分支新增/改造了以下内容：
 
-## 云端编译与下载 APK（GitHub Actions）
+### 1. WebDAV 数据源（从接口占位到完整可用）
+- 实现完整的 WebDAV 数据源：`PROPFIND Depth:1` 目录发现、Basic 认证、复用 `127.0.0.1` 随机端口 + Token 的本地 HTTP `Range` 代理，让 `libmpv` 在手机上也能流畅拖动进度条。
+- **健壮的路径编码**：对每个路径段单独 `Uri.encodeComponent`，正确处理 `#` `?` `@` 空格与中文目录名（例如 `录播#小彤叹气`）；修复了因 `#` 被当作 fragment 导致超大目录（如 `restore` 分享）扫描中断的问题。
+- **重试机制**：`PROPFIND` 遇到 408 / 429 / 5xx / 网络抖动自动退避重试 3 次，手机上扫描大目录不再轻易失败。
+- **图形化加源**：不再手动拼完整路径。填入地址/账号密码后可**浏览 NAS 目录、点选文件夹加入媒体库**；凭据自动记住，下次加源免密。
 
-项目已配置 `.github/workflows/build-apk.yml`，每次推送到 `main` 分支都会在 GitHub 云端自动执行：
-1. `dart run build_runner build`
-2. `flutter analyze` 与 `flutter test`
-3. `flutter build apk --release --split-per-abi`
+### 2. 预览图（sidecar）链路
+- WebDAV 与本地视频统一改为读取**预生成的大图 sidecar**（`swipe_nas_player预览/<视频完整文件名>.jpg`，最长边 1920/1080），命中即零流量秒开，缺失才回落到抓帧。
+- **自动触发生成**：加入 WebDAV 源时探测预览图，缺失则调用 NAS 侧轻量服务在后台批量生成（幂等）。
+- **Windows 后台预览**：本地媒体库新增「后台预览」按钮，用 detached worker 生成预览，关闭 App 后仍在后台继续。
 
-编译完成后，前往仓库的 **Actions** → 最新一次 `Build Android APK` 运行记录 → **Artifacts** 下载 `swipe-nas-player-arm64-v8a-apk` 安装到手机，或在终端执行：
+### 3. 删除与待清理
+- 默认删除改为把视频 **MOVE 到 `.swipe_trash/<相对路径>`** 待清理箱；修复了群晖 WebDAV 的 `MOVE` 不会自动建父目录导致 HTTP 500 的问题（MOVE 前逐级 `MKCOL` 建目录链）。
+- 长按视频、长按文件夹均可批量选中其下全部视频并删除，复用底部「删除所选」。
 
-```bash
-gh run download --name swipe-nas-player-arm64-v8a-apk
-```
+### 4. 多网络环境访问
+- 设置页新增「远程访问 / WebDAV 主机地址」：可在**跟随原地址 / 局域网 / Tailscale / 自定义地址**之间切换，只换主机不改文件夹路径，切一次重新扫描即可。
+- **地址与令牌全部改为本机可配置**：局域网地址、Tailscale 地址、预览服务令牌均由用户在设置页填写并保存在本机；**源码中不含任何真实内网地址或令牌**。
+
+### 5. 双端构建与分发
+- Android 仅构建 `arm64-v8a`，签名固定（可覆盖安装），versionCode 抬到 20.9 亿基数 + 构建序号，解决「已安装更高版本无法覆盖」的问题。
+- Windows Release 打包附带 `preview_worker.exe`，支持后台预览。
+- 编译产物通过 GitHub Actions 构建，并以语义化版本发布到 Releases。
+
+## 下载安装
+
+前往本仓库的 [Releases](../../releases) 页面下载对应平台的产物：
+
+- **Android**：`swipe_nas_player_v1.1.0_arm64-v8a.apk`
+- **Windows**：`swipe-nas-player-windows-app-v1.1.0.zip`（解压后运行 `swipe_nas_player.exe`）
+
+> 首次使用：到「设置 → 远程访问 → 编辑快捷地址与预览令牌」填入你的局域网 / Tailscale 地址与 NAS 预览服务令牌；这些信息只保存在本机，不会随应用分发。
 
 ## 本地开发与验证
 
@@ -53,11 +58,17 @@ flutter test
 flutter run -d chrome
 ```
 
+架构细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。云端构建配置见 `.github/workflows/`。
+
 ## 开源协议与商业授权 / License
 
-本项目采用 **GPLv3 + 商业双授权（Dual Licensing）** 模式：
+本项目为上游的衍生作品，沿用其 **GPLv3 + 商业双授权** 模式：
 
-- **开源协议（个人免费使用）**：本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。你可以免费使用、学习、修改和分发本项目，但任何基于本项目的修改、衍生作品或打包分发的应用，均须同样以 **GPL-3.0** 协议开源并公开完整源代码。
-- **商业授权（Commercial License）**：如企业或个人希望将本项目集成到**闭源商业应用**中、规避 GPL-3.0 的开源传染义务，或需要专属商业支持与定制，请通过本仓库 [Issues](https://github.com/youppos/swipe_nas_player/issues) 联系作者（`youppos`）获取商业授权。
+- **开源协议（个人免费使用）**：基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。你可免费使用、学习、修改与分发，但任何衍生或打包分发的应用同样须以 GPL-3.0 开源并公开完整源代码。
+- **商业授权**：闭源商用、规避 GPL 义务或商业支持，请联系上游原作者 `youppos`（见 [上游仓库 Issues](https://github.com/youppos/swipe_nas_player/issues)）。
 
-> **English Summary**: This project is dual-licensed under the **[GNU GPL v3.0](LICENSE)** and a **Commercial License**. Free for personal, educational, and open-source use under GPL-3.0 (derivative works and distributed apps must also be open-sourced under GPL-3.0). For closed-source commercial use, redistribution without GPL-3.0 obligations, or custom licensing, please contact `youppos` via GitHub Issues.
+> **English Summary**: This is a derivative fork of [youppos/swipe_nas_player](https://github.com/youppos/swipe_nas_player), distributed under the same **GPLv3 + Commercial dual license**. If the original author `youppos` requests removal or renaming, this repository and all release assets will be taken down immediately.
+
+## 免责声明
+
+本项目为个人学习与自用目的的改造分支，与原作者 `youppos` 无隶属关系。若原作者提出删除、更名或停止分发的要求，我们将**立即删除本仓库及全部 Release 产物**，不作异议。

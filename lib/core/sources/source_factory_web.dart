@@ -5,7 +5,18 @@ import 'web/mock_web_source.dart';
 
 /// Web preview source registry returning [MockWebSource] without importing `dart:io`.
 class MediaSourceRegistry {
-  MediaSourceRegistry({required CredentialVault vault});
+  // Preview-mode registry ignores native-only overrides but accepts the same
+  // named parameters so app_providers can construct it on every platform.
+  MediaSourceRegistry({
+    required CredentialVault vault,
+    this.webDavHostOverride = '',
+    this.previewToken = '',
+  });
+
+  // Accepted for API parity with the native registry; unused by the mock
+  // preview source, but kept as fields to avoid unused-parameter analyzer noise.
+  final String webDavHostOverride;
+  final String previewToken;
 
   final Map<String, MediaSource> _instances = {};
 

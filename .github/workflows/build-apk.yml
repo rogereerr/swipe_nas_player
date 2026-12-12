@@ -61,7 +61,7 @@ jobs:
         # 基数 2090000000 远低于 Android 上限 2100000000，留有充足递增空间。
         # 只构建 arm64-v8a：用户的设备均为 64 位，32 位 armeabi-v7a 用不上，
         # 省去其编译时间与产物体积。
-        run: flutter build apk --release --target-platform android-arm64 --build-name=1.0.15 --build-number=$((2090000000 + ${{ github.run_number }}))
+        run: flutter build apk --release --target-platform android-arm64 --build-name=1.1.0 --build-number=$((2090000000 + ${{ github.run_number }}))
 
       - name: Upload arm64-v8a APK
         uses: actions/upload-artifact@v4

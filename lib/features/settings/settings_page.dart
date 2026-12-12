@@ -20,6 +20,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   late final TextEditingController _modelCtrl;
   late final TextEditingController _apiKeyCtrl;
   late final TextEditingController _webDavHostCtrl;
+  late final TextEditingController _webDavLanCtrl;
+  late final TextEditingController _webDavTsCtrl;
+  late final TextEditingController _previewTokenCtrl;
 
   int _cacheBytes = 0;
   bool _testingLlm = false;
@@ -32,8 +35,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     _baseUrlCtrl = TextEditingController(text: llm.baseUrl);
     _modelCtrl = TextEditingController(text: llm.modelName);
     _apiKeyCtrl = TextEditingController(text: llm.apiKey);
-    _webDavHostCtrl =
-        TextEditingController(text: ref.read(appPreferencesProvider).webDavHost);
+    final webDavPrefs = ref.read(appPreferencesProvider);
+    _webDavHostCtrl = TextEditingController(text: webDavPrefs.webDavHost);
+    _webDavLanCtrl = TextEditingController(text: webDavPrefs.webDavLanHost);
+    _webDavTsCtrl = TextEditingController(text: webDavPrefs.webDavTailscaleHost);
+    _previewTokenCtrl = TextEditingController(text: webDavPrefs.previewToken);
     _refreshCacheSize();
   }
 
@@ -43,6 +49,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     _modelCtrl.dispose();
     _apiKeyCtrl.dispose();
     _webDavHostCtrl.dispose();
+    _webDavLanCtrl.dispose();
+    _webDavTsCtrl.dispose();
+    _previewTokenCtrl.dispose();
     super.dispose();
   }
 
@@ -274,9 +283,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   /// Pick which host all WebDAV sources resolve to. This only swaps the
   /// address, not the configured folder path, so no source needs re-adding.
+  /// The LAN / Tailscale shortcut addresses are user-configured in the
+  /// advanced sheet — no private address is hardcoded in the app.
   Future<void> _openWebDavHostPicker(String current) async {
     final tokens = AppThemeTokens.of(context);
     final accent = Theme.of(context).colorScheme.primary;
+    final prefs = ref.read(appPreferencesProvider);
+    final lanHost = prefs.webDavLanHost;
+    final tsHost = prefs.webDavTailscaleHost;
     _webDavHostCtrl.text = current;
     final picked = await showModalBottomSheet<String>(
       context: context,
@@ -298,15 +312,29 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              '在家选局域网、外出选 Tailscale，文件夹路径不变，切换后重新扫描一次即可',
+              '在家选局域网、外出选 Tailscale，文件夹路径不变，切换后重新扫描一次即可。地址可在下方「编辑快捷地址」里填写。',
               style: TextStyle(fontSize: 12, color: tokens.mutedText),
             ),
             const SizedBox(height: 12),
             _hostOption(sheetCtx, '跟随媒体库原地址', '', current, accent, Icons.storage_rounded),
-            _hostOption(sheetCtx, '局域网 · 192.168.1.107',
-                WebDavHostPreset.lan.host, current, accent, Icons.home_outlined),
-            _hostOption(sheetCtx, 'Tailscale · 100.109.224.54',
-                WebDavHostPreset.tailscale.host, current, accent, Icons.vpn_key_outlined),
+            _hostOption(
+              sheetCtx,
+              lanHost.isEmpty ? '${WebDavHostPreset.lan.label} · 未设置' : '${WebDavHostPreset.lan.label} · $lanHost',
+              lanHost,
+              current,
+              accent,
+              Icons.home_outlined,
+              enabled: lanHost.isNotEmpty,
+            ),
+            _hostOption(
+              sheetCtx,
+              tsHost.isEmpty ? '${WebDavHostPreset.tailscale.label} · 未设置' : '${WebDavHostPreset.tailscale.label} · $tsHost',
+              tsHost,
+              current,
+              accent,
+              Icons.vpn_key_outlined,
+              enabled: tsHost.isNotEmpty,
+            ),
             const SizedBox(height: 10),
             TextField(
               controller: _webDavHostCtrl,
@@ -324,6 +352,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     .pop(_webDavHostCtrl.text.trim()),
                 icon: const Icon(Icons.check_rounded, size: 18),
                 label: const Text('使用自定义地址'),
+              ),
+            ),
+            const SizedBox(height: 4),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton.icon(
+                onPressed: () {
+                  Navigator.of(sheetCtx).pop();
+                  _openWebDavAdvancedSheet();
+                },
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('编辑快捷地址与预览令牌'),
               ),
             ),
           ],
@@ -344,23 +384,118 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
+  /// Edit the user-supplied LAN / Tailscale shortcut addresses and the shared
+  /// secret for the NAS preview trigger service. Nothing here is hardcoded.
+  Future<void> _openWebDavAdvancedSheet() async {
+    final tokens = AppThemeTokens.of(context);
+    _webDavLanCtrl.text = ref.read(appPreferencesProvider).webDavLanHost;
+    _webDavTsCtrl.text = ref.read(appPreferencesProvider).webDavTailscaleHost;
+    _previewTokenCtrl.text = ref.read(appPreferencesProvider).previewToken;
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetCtx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          MediaQuery.of(sheetCtx).viewInsets.bottom + 20,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '编辑快捷地址与预览令牌',
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '只填主机和端口（如 192.168.x.x 或 100.x.y.z），不要带路径。这些信息只保存在本机。',
+              style: TextStyle(fontSize: 12, color: tokens.mutedText),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _webDavLanCtrl,
+              decoration: const InputDecoration(
+                labelText: '局域网地址',
+                hintText: '192.168.x.x:50045',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _webDavTsCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Tailscale 地址',
+                hintText: '100.x.y.z:50045',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _previewTokenCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: '预览服务令牌（NAS 触发服务）',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.of(sheetCtx).pop(true),
+                icon: const Icon(Icons.save_rounded, size: 18),
+                label: const Text('保存'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved != true) return;
+    final notifier = ref.read(appPreferencesProvider.notifier);
+    await notifier.setWebDavLanHost(_webDavLanCtrl.text);
+    await notifier.setWebDavTailscaleHost(_webDavTsCtrl.text);
+    await notifier.setPreviewToken(_previewTokenCtrl.text);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('快捷地址与预览令牌已保存到本机'),
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
   Widget _hostOption(
     BuildContext ctx,
     String label,
     String value,
     String current,
     Color accent,
-    IconData icon,
-  ) {
-    final selected = current == value;
+    IconData icon, {
+    bool enabled = true,
+  }) {
+    final selected = enabled && current == value;
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: Icon(icon, size: 20, color: selected ? accent : null),
-      title: Text(label, style: const TextStyle(fontSize: 14)),
+      title: Text(
+        label,
+        style: TextStyle(
+          fontSize: 14,
+          color: enabled ? null : AppThemeTokens.of(ctx).mutedText,
+        ),
+      ),
       trailing: selected
           ? Icon(Icons.check_circle_rounded, color: accent, size: 20)
           : null,
-      onTap: () => Navigator.of(ctx).pop(value),
+      onTap: enabled ? () => Navigator.of(ctx).pop(value) : null,
     );
   }
 
