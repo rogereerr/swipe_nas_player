@@ -65,7 +65,9 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
   }
 
   Uri _childUri(String relativePath) => _uriForSegments([
-        _normalizedRootPath,
+        // Split the root too: encodeComponent encodes '/' to %2F, so passing
+        // the whole "/qd5/restore/downloads" as one segment would corrupt it.
+        ..._normalizedRootPath.split('/'),
         ...relativePath.split('/'),
       ]);
 
@@ -333,7 +335,7 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
   /// Builds the WebDAV URI for a path inside the preview folder.
   /// [relativePath] is `swipe_nas_player预览/<video name>.jpg`.
   Uri _previewUri(String relativePath) => _uriForSegments([
-        _normalizedRootPath,
+        ..._normalizedRootPath.split('/'),
         kLocalPreviewFolderName,
         ...relativePath.split('/'),
       ]);
