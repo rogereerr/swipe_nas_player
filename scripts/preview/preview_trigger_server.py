@@ -16,7 +16,7 @@ path is hardcoded. Set them to match your own setup before starting:
   SWIPE_TOKEN          shared secret the app must send (required)
   SWIPE_GEN_SCRIPT     absolute path to gen_preview_big.sh (required)
   SWIPE_LOG_DIR        directory for logs (default: ~/.swipe-preview)
-  SWIPE_PORT           listening port (default: 50046)
+  SWIPE_PORT           listening port you choose (required)
 
 Example:
   SWIPE_TOKEN='my-secret' \
@@ -36,7 +36,7 @@ from urllib.parse import unquote
 TOKEN = os.environ.get("SWIPE_TOKEN", "")
 GEN_SCRIPT = os.environ.get("SWIPE_GEN_SCRIPT", "")
 LOG_DIR = os.environ.get("SWIPE_LOG_DIR", os.path.expanduser("~/.swipe-preview"))
-PORT = int(os.environ.get("SWIPE_PORT", "50046"))
+PORT = int(os.environ.get("SWIPE_PORT", "0"))  # 0 = must be set by the deployer
 
 # WebDAV share name -> candidate volume roots (resolved dynamically via glob).
 SHARE_RE = re.compile(r"^/([A-Za-z0-9_\u4e00-\u9fff]+)(/.*)?$")
@@ -129,6 +129,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if not PORT:
+        raise SystemExit("SWIPE_PORT must be set to the port you chose")
     os.makedirs(LOG_DIR, exist_ok=True)
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     server.serve_forever()

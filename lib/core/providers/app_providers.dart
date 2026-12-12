@@ -49,6 +49,7 @@ class AppPreferences {
     this.webDavLanHost = '',
     this.webDavTailscaleHost = '',
     this.previewToken = '',
+    this.previewPort = '',
     this.llmConfig = const LocalLlmConfig(),
   });
 
@@ -75,6 +76,9 @@ class AppPreferences {
   /// Shared secret sent to the NAS-side preview trigger service. Empty means
   /// no secret is bundled and preview auto-generation is disabled.
   final String previewToken;
+
+  /// Port of the user's preview trigger service. Empty disables auto-trigger.
+  final String previewPort;
   final LocalLlmConfig llmConfig;
 
   AppPreferences copyWith({
@@ -90,6 +94,7 @@ class AppPreferences {
     String? webDavLanHost,
     String? webDavTailscaleHost,
     String? previewToken,
+    String? previewPort,
     LocalLlmConfig? llmConfig,
   }) {
     return AppPreferences(
@@ -106,6 +111,7 @@ class AppPreferences {
       webDavLanHost: webDavLanHost ?? this.webDavLanHost,
       webDavTailscaleHost: webDavTailscaleHost ?? this.webDavTailscaleHost,
       previewToken: previewToken ?? this.previewToken,
+      previewPort: previewPort ?? this.previewPort,
       llmConfig: llmConfig ?? this.llmConfig,
     );
   }
@@ -133,6 +139,7 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
       final savedLanHost = await vault.readAppPref('webdav_lan_host');
       final savedTsHost = await vault.readAppPref('webdav_tailscale_host');
       final savedToken = await vault.readAppPref('preview_token');
+      final savedPort = await vault.readAppPref('preview_port');
       if (savedHost != null && savedHost.isNotEmpty) {
         state = state.copyWith(webDavHost: savedHost);
       }
@@ -144,6 +151,9 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
       }
       if (savedToken != null && savedToken.isNotEmpty) {
         state = state.copyWith(previewToken: savedToken);
+      }
+      if (savedPort != null && savedPort.isNotEmpty) {
+        state = state.copyWith(previewPort: savedPort);
       }
       if (savedAutoPlay != null) {
         state = state.copyWith(autoPlayNext: savedAutoPlay == 'true');
@@ -204,6 +214,13 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
     final normalized = token.trim();
     state = state.copyWith(previewToken: normalized);
     await _savePref('preview_token', normalized);
+  }
+
+  /// Persist the port of the user's preview trigger service.
+  Future<void> setPreviewPort(String port) async {
+    final normalized = port.trim();
+    state = state.copyWith(previewPort: normalized);
+    await _savePref('preview_port', normalized);
   }
 
   void setPrivacyCurtainEnabled(bool enabled) {
@@ -319,10 +336,14 @@ final mediaSourceRegistryProvider = Provider<MediaSourceRegistry>((ref) {
   final previewToken = ref.watch(
     appPreferencesProvider.select((p) => p.previewToken),
   );
+  final previewPort = ref.watch(
+    appPreferencesProvider.select((p) => p.previewPort),
+  );
   final registry = MediaSourceRegistry(
     vault: vault,
     webDavHostOverride: webDavHost,
     previewToken: previewToken,
+    previewPort: previewPort,
   );
   ref.onDispose(registry.dispose);
   return registry;

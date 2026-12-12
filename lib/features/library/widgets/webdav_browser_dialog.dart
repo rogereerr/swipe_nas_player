@@ -45,7 +45,7 @@ class WebDavBrowserDialog extends StatefulWidget {
     required this.password,
   });
 
-  /// Server root, e.g. `http://192.168.x.x:5005` (no share path needed).
+  /// Server root, e.g. `http://192.168.x.x` (no share path needed).
   final String baseUrl;
   final String username;
   final String password;

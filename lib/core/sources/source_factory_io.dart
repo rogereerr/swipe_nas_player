@@ -15,6 +15,7 @@ class MediaSourceRegistry {
     required this.vault,
     this.webDavHostOverride = '',
     this.previewToken = '',
+    this.previewPort = '',
   }) {
     _proxy = SmbStreamProxy(resolver: _resolveSmbByteSource);
   }
@@ -27,6 +28,9 @@ class MediaSourceRegistry {
   /// Shared secret forwarded to the NAS preview trigger service. Empty means
   /// the feature is unconfigured; no secret is stored in source code.
   final String previewToken;
+
+  /// Port of the user-configured preview trigger service (empty = disabled).
+  final String previewPort;
   late final SmbStreamProxy _proxy;
   final Map<String, MediaSource> _instances = {};
 
@@ -53,6 +57,7 @@ class MediaSourceRegistry {
           proxy: _proxy,
           hostOverride: webDavHostOverride,
           previewToken: previewToken,
+          previewPort: previewPort,
         );
     }
     _instances[config.id] = created;

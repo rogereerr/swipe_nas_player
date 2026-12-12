@@ -21,6 +21,7 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     required this.proxy,
     this.hostOverride = '',
     this.previewToken = '',
+    this.previewPort = '',
   });
 
   @override
@@ -38,6 +39,10 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
   /// in Settings. Empty means the request will likely be rejected by the
   /// service; no token is ever bundled in source code.
   final String previewToken;
+
+  /// Port of the user-configured preview trigger service. Empty means the
+  /// feature is unconfigured; no fixed port is bundled in source code.
+  final String previewPort;
   final http.Client _client = http.Client();
   // Reuse byte sources across HTTP Range requests. Otherwise every small
   // Range request from libmpv creates a new instance and repeats a HEAD
@@ -335,16 +340,18 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     return false;
   }
 
-  /// Notifies the small Python trigger service running on the NAS (same host
-  /// as WebDAV, port 50046) to generate previews in the background. The
+  /// Notifies the user's preview trigger service (same host as WebDAV, on the
+  /// port configured in Settings) to generate previews in the background. The
   /// service is idempotent and resolves the WebDAV path to the real folder.
   @override
   Future<bool> requestPreviewGeneration() async {
-    // No token configured in Settings -> the NAS service would reject the
-    // request anyway. Skip it entirely (no secret is hardcoded anywhere).
+    // No token/port configured in Settings -> the trigger service is
+    // unconfigured; skip the request rather than assuming any fixed port.
     if (previewToken.trim().isEmpty) return false;
+    final port = int.tryParse(previewPort.trim());
+    if (port == null || port < 1 || port > 65535) return false;
     final root = _rootUri;
-    final trigger = root.replace(port: 50046, path: '/generate');
+    final trigger = root.replace(port: port, path: '/generate');
     try {
       final response = await _client.post(
         trigger,

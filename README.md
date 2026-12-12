@@ -61,11 +61,11 @@ App 加入 WebDAV 源时会探测预览图；缺失时会向 NAS 上的轻量触
    SWIPE_TOKEN='你自定义的令牌' \
    SWIPE_GEN_SCRIPT='/你的路径/gen_preview_big.sh' \
    SWIPE_LOG_DIR='/你的路径/logs' \
-   SWIPE_PORT=50046 \
+   SWIPE_PORT='你选的端口' \
    nohup python3 preview_trigger_server.py > trigger_server.log 2>&1 &
    ```
-   群晖等 NAS 可用「任务计划 → 开机启动脚本」设置自启。
-4. 在 App「设置 → 远程访问 → 编辑快捷地址与预览令牌」填入与 `SWIPE_TOKEN` 一致的令牌。地址填 NAS 的 IP 或 Tailscale 地址（触发服务固定用 50046 端口，与 WebDAV 主机同源）。
+   群晖等 NAS 可用「任务计划 → 开机启动脚本」设置自启。端口 `SWIPE_PORT` 由你自行决定。
+4. 在 App「设置 → 远程访问 → 编辑快捷地址与预览令牌」填入：NAS 的 IP 或 Tailscale 地址、与 `SWIPE_TOKEN` 一致的令牌、以及你设置的 `SWIPE_PORT` 端口。触发服务使用与 WebDAV 相同的主机，端口按你部署时填的值。
 
 > 若你不想部署服务，App 也能正常播放与抓帧封面，只是没有批量预生成。网络的局域网 / Tailscale 切换见「多网络环境访问」。
 
@@ -80,10 +80,6 @@ flutter run -d chrome   # 浏览器快速预览 UI（内置演示数据）
 ```
 
 架构细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，云端构建配置见 `.github/workflows/`。
-
-## 版本与覆盖安装
-
-版本号采用语义化版本（SemVer），界面显示 `1.1.0`。Android 的 `versionCode` 取 `2090000000 + GitHub Actions 构建序号`，严格递增，因此后续每次迭代都能直接覆盖安装，不需要卸载。
 
 ## 开源协议 / License
 

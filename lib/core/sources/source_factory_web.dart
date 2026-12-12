@@ -11,12 +11,14 @@ class MediaSourceRegistry {
     required CredentialVault vault,
     this.webDavHostOverride = '',
     this.previewToken = '',
+    this.previewPort = '',
   });
 
   // Accepted for API parity with the native registry; unused by the mock
   // preview source, but kept as fields to avoid unused-parameter analyzer noise.
   final String webDavHostOverride;
   final String previewToken;
+  final String previewPort;
 
   final Map<String, MediaSource> _instances = {};
 

@@ -23,6 +23,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   late final TextEditingController _webDavLanCtrl;
   late final TextEditingController _webDavTsCtrl;
   late final TextEditingController _previewTokenCtrl;
+  late final TextEditingController _previewPortCtrl;
 
   int _cacheBytes = 0;
   bool _testingLlm = false;
@@ -40,6 +41,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     _webDavLanCtrl = TextEditingController(text: webDavPrefs.webDavLanHost);
     _webDavTsCtrl = TextEditingController(text: webDavPrefs.webDavTailscaleHost);
     _previewTokenCtrl = TextEditingController(text: webDavPrefs.previewToken);
+    _previewPortCtrl = TextEditingController(text: webDavPrefs.previewPort);
     _refreshCacheSize();
   }
 
@@ -52,6 +54,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     _webDavLanCtrl.dispose();
     _webDavTsCtrl.dispose();
     _previewTokenCtrl.dispose();
+    _previewPortCtrl.dispose();
     super.dispose();
   }
 
@@ -339,7 +342,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             TextField(
               controller: _webDavHostCtrl,
               decoration: const InputDecoration(
-                labelText: '自定义地址（可含端口，如 100.x.y.z:50045）',
+                labelText: '自定义地址（可含端口，如 100.x.y.z）',
                 border: OutlineInputBorder(),
                 isDense: true,
               ),
@@ -391,6 +394,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     _webDavLanCtrl.text = ref.read(appPreferencesProvider).webDavLanHost;
     _webDavTsCtrl.text = ref.read(appPreferencesProvider).webDavTailscaleHost;
     _previewTokenCtrl.text = ref.read(appPreferencesProvider).previewToken;
+    _previewPortCtrl.text = ref.read(appPreferencesProvider).previewPort;
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -419,7 +423,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               controller: _webDavLanCtrl,
               decoration: const InputDecoration(
                 labelText: '局域网地址',
-                hintText: '192.168.x.x:50045',
+                hintText: '192.168.x.x',
                 border: OutlineInputBorder(),
                 isDense: true,
               ),
@@ -429,7 +433,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               controller: _webDavTsCtrl,
               decoration: const InputDecoration(
                 labelText: 'Tailscale 地址',
-                hintText: '100.x.y.z:50045',
+                hintText: '100.x.y.z',
                 border: OutlineInputBorder(),
                 isDense: true,
               ),
@@ -440,6 +444,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               obscureText: true,
               decoration: const InputDecoration(
                 labelText: '预览服务令牌（NAS 触发服务）',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _previewPortCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: '预览服务端口',
+                hintText: '你部署触发服务时设置的端口',
                 border: OutlineInputBorder(),
                 isDense: true,
               ),
@@ -462,10 +477,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     await notifier.setWebDavLanHost(_webDavLanCtrl.text);
     await notifier.setWebDavTailscaleHost(_webDavTsCtrl.text);
     await notifier.setPreviewToken(_previewTokenCtrl.text);
+    await notifier.setPreviewPort(_previewPortCtrl.text);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('快捷地址与预览令牌已保存到本机'),
+          content: Text('快捷地址、预览令牌与端口已保存到本机'),
           duration: Duration(seconds: 3),
         ),
       );
