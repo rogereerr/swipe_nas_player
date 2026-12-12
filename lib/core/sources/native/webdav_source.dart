@@ -340,7 +340,35 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
         ...relativePath.split('/'),
       ]);
 
+  /// WebDAV MOVE does NOT create missing destination parent directories.
+  /// Synology returns HTTP 500 ("Could not rename resource") when the target
+  /// parent does not exist. Since `.swipe_trash` (and any sub-folder of the
+  /// video's relative path) is usually absent, create the whole destination
+  /// directory chain with MKCOL first. 201 = created, 405 = already exists;
+  /// both mean the directory is ready for MOVE.
+  Future<void> _ensureTargetParentDirs(String targetRelativePath) async {
+    final parts = targetRelativePath.split('/').where((s) => s.isNotEmpty).toList();
+    if (parts.isEmpty) return;
+    // The last segment is the file name; everything before it is a directory.
+    final dirParts = parts.sublist(0, parts.length - 1);
+    var accumulated = '';
+    for (final part in dirParts) {
+      accumulated = accumulated.isEmpty ? part : '$accumulated/$part';
+      try {
+        final req = http.Request('MKCOL', _childUri(accumulated))
+          ..headers.addAll(_headers);
+        final resp = await _client.send(req);
+        await resp.stream.drain();
+        // 201 created / 405 already exists are both fine; ignore other codes
+        // and let the subsequent MOVE surface the real error to the user.
+      } catch (_) {
+        // Best effort: a failed MKCOL is reported by the following MOVE.
+      }
+    }
+  }
+
   Future<String> _move(MediaItem item, String targetRelativePath) async {
+    await _ensureTargetParentDirs(targetRelativePath);
     final request = http.Request('MOVE', _childUri(item.relativePath))
       ..headers.addAll(_headers)
       ..headers['Destination'] = _childUri(targetRelativePath).toString()
@@ -348,7 +376,13 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     final response = await _client.send(request);
     await response.stream.drain();
     if (response.statusCode >= 400) {
-      throw UnsupportedError('WebDAV MOVE 失败：HTTP ${response.statusCode}');
+      final hint = response.statusCode == 500
+          ? '（目标目录不存在或无权限）'
+          : response.statusCode == 409
+              ? '（目标已存在且同名冲突）'
+              : '';
+      throw UnsupportedError(
+          'WebDAV MOVE 失败：HTTP ${response.statusCode}$hint');
     }
     return _childUri(targetRelativePath).toString();
   }
