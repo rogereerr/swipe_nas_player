@@ -1,51 +1,73 @@
-# Swipe NAS Player（改造版）
+# Swipe NAS Player
 
-> ** Semantic version:** `1.1.0` · 跨平台（Android / Windows）抖音式 NAS / 本地视频滑动播放器
+> **版本：** `1.1.0`（语义化版本）· 跨平台（Android / Windows）抖音式 NAS / 本地视频滑动播放器
 >
-> 本项目是 [`youppos/swipe_nas_player`](https://github.com/youppos/swipe_nas_player) 的**二次改造分支**，在原项目基础上做了大量面向个人 NAS 使用场景的增强。**版权与开源协议仍归原作者所有，详见文末声明。**
+> 离线优先，像刷抖音一样滑动浏览本地文件夹与 NAS 共享中的视频，内置防误删待清理箱与防社死隐私保护。
 
 ## 与原项目的关系
 
 - **上游项目**：[youppos/swipe_nas_player](https://github.com/youppos/swipe_nas_player)，由 `youppos` 以 **GPL-3.0** 协议开源。
-- **本分支性质**：个人使用目的的 fork，改造内容集中在 WebDAV 数据源、预览图链路、删除策略、跨网络访问与双端构建产物上。
-- **声明**：本项目**无意与原作者竞争或冒名**。若原作者 `youppos` 提出任何删除、更名或停止分发的要求，我们将**立即删除本仓库及全部 Release 产物**，不作异议。
+- **本分支性质**：面向个人 NAS 使用场景的改造分支，改动集中在 WebDAV 数据源、预览图链路、删除策略、跨网络访问与双端构建产物上。
+- **声明**：本项目无意与原作者竞争或冒名。若原作者 `youppos` 提出任何删除、更名或停止分发的要求，我们将立即删除本仓库及全部 Release 产物，不作异议。
 
-## 我们在原项目基础上做了什么
+## 功能特性
 
-在保留上游核心（离线优先、三实例播放器池、隐私保护、待清理箱、本地 LLM 底座等）的前提下，本分支新增/改造了以下内容：
+在保留上游核心（离线优先、三实例播放器池、隐私保护、待清理箱、本地 LLM 底座等）的前提下，本分支提供：
 
-### 1. WebDAV 数据源（从接口占位到完整可用）
-- 实现完整的 WebDAV 数据源：`PROPFIND Depth:1` 目录发现、Basic 认证、复用 `127.0.0.1` 随机端口 + Token 的本地 HTTP `Range` 代理，让 `libmpv` 在手机上也能流畅拖动进度条。
-- **健壮的路径编码**：对每个路径段单独 `Uri.encodeComponent`，正确处理 `#` `?` `@` 空格与中文目录名（例如 `录播#小彤叹气`）；修复了因 `#` 被当作 fragment 导致超大目录（如 `restore` 分享）扫描中断的问题。
-- **重试机制**：`PROPFIND` 遇到 408 / 429 / 5xx / 网络抖动自动退避重试 3 次，手机上扫描大目录不再轻易失败。
-- **图形化加源**：不再手动拼完整路径。填入地址/账号密码后可**浏览 NAS 目录、点选文件夹加入媒体库**；凭据自动记住，下次加源免密。
+### WebDAV 数据源
+- 完整实现：`PROPFIND Depth:1` 目录发现、Basic 认证、本地 HTTP `Range` 代理，让 `libmpv` 在手机上也能流畅拖动进度条。
+- 路径编码稳健，`#` `?` `@`、空格与中文目录名均可正常扫描。
+- 大目录扫描带自动重试，网络抖动不易中断。
+- 图形化加源：填入地址与账号密码后可浏览 NAS 目录、点选文件夹加入媒体库，凭据自动记住。
 
-### 2. 预览图（sidecar）链路
-- WebDAV 与本地视频统一改为读取**预生成的大图 sidecar**（`swipe_nas_player预览/<视频完整文件名>.jpg`，最长边 1920/1080），命中即零流量秒开，缺失才回落到抓帧。
-- **自动触发生成**：加入 WebDAV 源时探测预览图，缺失则调用 NAS 侧轻量服务在后台批量生成（幂等）。
-- **Windows 后台预览**：本地媒体库新增「后台预览」按钮，用 detached worker 生成预览，关闭 App 后仍在后台继续。
+### 预览图（sidecar）
+- 视频可读取预生成的大图 sidecar（`swipe_nas_player预览/<视频完整文件名>.jpg`，最长边 1920/1080），命中即零流量秒开，缺失时回落到抓帧。
+- Windows 本地媒体库提供「后台预览」按钮，关闭程序后仍在后台继续生成。
+- 预生成脚本与 NAS 触发服务随仓库提供，部署方式见下方「预览图生成」。
 
-### 3. 删除与待清理
-- 默认删除改为把视频 **MOVE 到 `.swipe_trash/<相对路径>`** 待清理箱；修复了群晖 WebDAV 的 `MOVE` 不会自动建父目录导致 HTTP 500 的问题（MOVE 前逐级 `MKCOL` 建目录链）。
-- 长按视频、长按文件夹均可批量选中其下全部视频并删除，复用底部「删除所选」。
+### 删除与待清理
+- 默认删除把视频移入 `.swipe_trash/<相对路径>` 待清理箱，支持撤销与恢复。
+- 长按视频或文件夹可批量选中其下视频并删除。
 
-### 4. 多网络环境访问
-- 设置页新增「远程访问 / WebDAV 主机地址」：可在**跟随原地址 / 局域网 / Tailscale / 自定义地址**之间切换，只换主机不改文件夹路径，切一次重新扫描即可。
-- **地址与令牌全部改为本机可配置**：局域网地址、Tailscale 地址、预览服务令牌均由用户在设置页填写并保存在本机；**源码中不含任何真实内网地址或令牌**。
+### 多网络环境访问
+- 设置页可在「跟随原地址 / 局域网 / Tailscale / 自定义地址」之间切换 WebDAV 主机，只换主机不改文件夹路径。
+- 局域网地址、Tailscale 地址与预览服务令牌均在设置页填写并保存在本机。
 
-### 5. 双端构建与分发
-- Android 仅构建 `arm64-v8a`，签名固定（可覆盖安装），versionCode 抬到 20.9 亿基数 + 构建序号，解决「已安装更高版本无法覆盖」的问题。
-- Windows Release 打包附带 `preview_worker.exe`，支持后台预览。
-- 编译产物通过 GitHub Actions 构建，并以语义化版本发布到 Releases。
+### 双端构建
+- Android 仅构建 `arm64-v8a`，固定签名，可直接覆盖安装。
+- Windows Release 附带 `preview_worker.exe`。
 
 ## 下载安装
 
-前往本仓库的 [Releases](https://github.com/rogereerr/swipe_nas_player/releases) 页面下载对应平台的产物：
+前往本仓库的 [Releases](https://github.com/rogereerr/swipe_nas_player/releases) 页面下载：
 
-- **Android**：`swipe_nas_player_v1.1.0_arm64-v8a.apk`
+- **Android**：`swipe_nas_player_v1.1.0_arm64-v8a.apk`（arm64-v8a，固定签名，可直接覆盖旧版）
 - **Windows**：`swipe-nas-player-windows-app-v1.1.0.zip`（解压后运行 `swipe_nas_player.exe`）
 
-> 首次使用：到「设置 → 远程访问 → 编辑快捷地址与预览令牌」填入你的局域网 / Tailscale 地址与 NAS 预览服务令牌；这些信息只保存在本机，不会随应用分发。
+## 预览图生成
+
+预览图是**可选增强**：不生成也能正常使用——App 会在首次打开视频时抓帧作为封面，只是更慢、更耗流量。预生成后封面可秒开且几乎不耗流量。生成逻辑不在 App 内，按你的使用场景任选其一：
+
+### 场景一：Windows 本地视频
+App 的「后台预览」会调用 `ffmpeg.exe`。把它放到程序所在目录，或安装到系统 PATH，再点「后台预览」即可批量生成。
+
+### 场景二：NAS 上的 WebDAV 视频
+App 加入 WebDAV 源时会探测预览图；缺失时会向 NAS 上的轻量触发服务请求后台生成。该服务需要你自行部署一次（仅依赖 Python 3 + ffmpeg）：
+
+1. 本仓库 `scripts/preview/` 提供三个文件：`gen_preview_big.sh`（生成）、`verify_big.sh`（校验）、`preview_trigger_server.py`（触发服务）。
+2. 在 NAS 上准备一个 ffmpeg/ffprobe（含 HEVC 解码的静态版即可），把生成脚本放到你自己的目录。
+3. 用环境变量启动触发服务（示例）：
+   ```bash
+   SWIPE_TOKEN='你自定义的令牌' \
+   SWIPE_GEN_SCRIPT='/你的路径/gen_preview_big.sh' \
+   SWIPE_LOG_DIR='/你的路径/logs' \
+   SWIPE_PORT=50046 \
+   nohup python3 preview_trigger_server.py > trigger_server.log 2>&1 &
+   ```
+   群晖等 NAS 可用「任务计划 → 开机启动脚本」设置自启。
+4. 在 App「设置 → 远程访问 → 编辑快捷地址与预览令牌」填入与 `SWIPE_TOKEN` 一致的令牌。地址填 NAS 的 IP 或 Tailscale 地址（触发服务固定用 50046 端口，与 WebDAV 主机同源）。
+
+> 若你不想部署服务，App 也能正常播放与抓帧封面，只是没有批量预生成。网络的局域网 / Tailscale 切换见「多网络环境访问」。
 
 ## 本地开发与验证
 
@@ -54,21 +76,24 @@ flutter pub get
 dart run build_runner build --delete-conflicting-outputs
 flutter analyze
 flutter test
-# Windows 本机快速预览 UI（加载内置演示数据源）
-flutter run -d chrome
+flutter run -d chrome   # 浏览器快速预览 UI（内置演示数据）
 ```
 
-架构细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。云端构建配置见 `.github/workflows/`。
+架构细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，云端构建配置见 `.github/workflows/`。
 
-## 开源协议与商业授权 / License
+## 版本与覆盖安装
 
-本项目为上游的衍生作品，沿用其 **GPLv3 + 商业双授权** 模式：
+版本号采用语义化版本（SemVer），界面显示 `1.1.0`。Android 的 `versionCode` 取 `2090000000 + GitHub Actions 构建序号`，严格递增，因此后续每次迭代都能直接覆盖安装，不需要卸载。
+
+## 开源协议 / License
+
+本项目为上游衍生作品，沿用其 **GPLv3 + 商业双授权** 模式：
 
 - **开源协议（个人免费使用）**：基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。你可免费使用、学习、修改与分发，但任何衍生或打包分发的应用同样须以 GPL-3.0 开源并公开完整源代码。
 - **商业授权**：闭源商用、规避 GPL 义务或商业支持，请联系上游原作者 `youppos`（见 [上游仓库 Issues](https://github.com/youppos/swipe_nas_player/issues)）。
 
-> **English Summary**: This is a derivative fork of [youppos/swipe_nas_player](https://github.com/youppos/swipe_nas_player), distributed under the same **GPLv3 + Commercial dual license**. If the original author `youppos` requests removal or renaming, this repository and all release assets will be taken down immediately.
+> **English Summary**: A derivative fork of [youppos/swipe_nas_player](https://github.com/youppos/swipe_nas_player), distributed under the same **GPLv3 + Commercial dual license**.
 
 ## 免责声明
 
-本项目为个人学习与自用目的的改造分支，与原作者 `youppos` 无隶属关系。若原作者提出删除、更名或停止分发的要求，我们将**立即删除本仓库及全部 Release 产物**，不作异议。
+本项目为个人学习与自用目的的改造分支，与原作者 `youppos` 无隶属关系。若原作者提出删除、更名或停止分发的要求，我们将立即删除本仓库及全部 Release 产物，不作异议。

@@ -109,8 +109,8 @@ class PreviewLauncher {
   String? _findFfmpeg(String exeDir) {
     final candidates = <String>[
       p.join(exeDir, 'ffmpeg.exe'),
-      r'C:\Users\Administrator\.dsh-wallpaper-engine\ffmpeg\ffmpeg.exe',
       r'C:\ffmpeg\bin\ffmpeg.exe',
+      r'C:\Program Files\ffmpeg\bin\ffmpeg.exe',
     ];
     for (final c in candidates) {
       if (File(c).existsSync()) return c;
