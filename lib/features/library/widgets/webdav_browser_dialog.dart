@@ -108,15 +108,25 @@ class _WebDavBrowserDialogState extends State<WebDavBrowserDialog> {
     }
   }
 
+  /// Synology sometimes returns hrefs containing a bare `%` (e.g. a folder
+  /// named `100%`) or a `%` followed by fewer/more than two hex digits.
+  /// `Uri.parse` throws "Illegal percent encoding in URI" on those. Escape
+  /// every non-conforming `%` to `%25` so parsing and requests never fail.
+  String _sanitizePercents(String value) =>
+      value.replaceAllMapped(RegExp(r'%(?![0-9a-fA-F]{2})'), (_) => '%25');
+
   /// Decodes a server href into a readable label (handles CDATA, XML
   /// entities and Synology's double percent-encoding).
   String _displayName(String hrefRaw) {
     var raw = hrefRaw.replaceAll(RegExp(r'<!\[CDATA\[|\]\]>'), '');
-    final parsed = Uri.tryParse(raw);
+    // tryParse + sanitize so a malformed `%xx` never throws.
+    final parsed = Uri.tryParse(_sanitizePercents(raw));
     var path = (parsed != null && parsed.path.isNotEmpty) ? parsed.path : raw;
     path = _decodeEntities(path);
     path = _decodePercentSafely(path);
-    path = _decodePercentSafely(path);
+    // Second decode handles Synology's double percent-encoding; guard again
+    // in case the first decode exposed a literal `%` (e.g. `100%`).
+    path = _decodePercentSafely(_sanitizePercents(path));
     final segments = path.split('/').where((s) => s.isNotEmpty).toList();
     return segments.isEmpty ? '/' : segments.last;
   }
@@ -124,7 +134,10 @@ class _WebDavBrowserDialogState extends State<WebDavBrowserDialog> {
   /// Resolves a raw href to an absolute URL against the server root.
   Uri _absoluteUri(String hrefRaw) {
     var raw = hrefRaw.replaceAll(RegExp(r'<!\[CDATA\[|\]\]>'), '');
-    final baseUri = Uri.parse(_base);
+    // Sanitize malformed `%` before any Uri.parse/resolve — otherwise a
+    // bare `%` in a Synology href throws "Illegal percent encoding in URI".
+    raw = _sanitizePercents(raw);
+    final baseUri = Uri.parse(_sanitizePercents(_base));
     if (raw.startsWith('http://') || raw.startsWith('https://')) {
       return Uri.parse(raw);
     }
@@ -291,7 +304,7 @@ class _WebDavBrowserDialogState extends State<WebDavBrowserDialog> {
         ? '$_base/'
         : _absoluteUri(_currentHref).toString();
     final name = _stack.isEmpty
-        ? Uri.parse(_base).host
+        ? (Uri.tryParse(_sanitizePercents(_base))?.host ?? 'WebDAV')
         : _stack.last.name;
     Navigator.of(context).pop(WebDavBrowserResult(url: url, name: name));
   }

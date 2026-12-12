@@ -1553,29 +1553,36 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                           _loadData();
                                         },
                                       ),
-                                      const SizedBox(width: 6),
-                                      Tooltip(
-                                        message:
-                                            '为所有本地视频后台生成预览图，关闭程序也会继续',
-                                        child: FilledButton.tonalIcon(
-                                          onPressed: _startBackgroundPreviews,
-                                          icon: const Icon(
-                                            Icons.play_circle_outline,
-                                            size: 16,
-                                          ),
-                                          label: const Text('后台预览'),
-                                          style: FilledButton.styleFrom(
-                                            minimumSize: const Size(0, 34),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
+                                      if (!kIsWeb &&
+                                          defaultTargetPlatform ==
+                                              TargetPlatform.windows)
+                                        ...[
+                                          const SizedBox(width: 6),
+                                          Tooltip(
+                                            message:
+                                                '为所有本地视频后台生成预览图，关闭程序也会继续',
+                                            child: FilledButton.tonalIcon(
+                                              onPressed: _startBackgroundPreviews,
+                                              icon: const Icon(
+                                                Icons.play_circle_outline,
+                                                size: 16,
+                                              ),
+                                              label: const Text('后台预览'),
+                                              style: FilledButton.styleFrom(
+                                                minimumSize:
+                                                    const Size(0, 34),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 12,
+                                                ),
+                                                textStyle: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
                                             ),
-                                            textStyle: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                            ),
                                           ),
-                                        ),
-                                      ),
+                                        ],
                                     ],
                                   ),
                                 ),
