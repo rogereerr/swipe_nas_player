@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../core/models/media_item.dart';
 import '../../../core/models/source_config.dart';
 import '../../../core/sources/media_source.dart';
+import 'webdav_browser_dialog.dart';
 
 /// Result returned when the user submits [AddSourceDialog].
 class AddSourceResult {
@@ -127,6 +128,80 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
     return raw;
   }
 
+  Widget _buildTypeButton(MediaSourceType type, IconData icon, String label) {
+    final selected = _type == type;
+    final cs = Theme.of(context).colorScheme;
+    return Expanded(
+      child: Material(
+        color: selected ? cs.primaryContainer : cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => setState(() => _type = type),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: selected ? cs.primary : cs.outlineVariant,
+                width: selected ? 1.6 : 1,
+              ),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 22,
+                  color: selected ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    color: selected ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _browseWebDav() async {
+    final base = _webdavUrlCtrl.text.trim();
+    if (base.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('请先填 WebDAV 地址，例如 http://192.168.1.107:50045'),
+          ),
+        );
+      }
+      return;
+    }
+    final result = await showDialog<WebDavBrowserResult>(
+      context: context,
+      builder: (_) => WebDavBrowserDialog(
+        baseUrl: base,
+        username: _userCtrl.text.trim(),
+        password: _passCtrl.text,
+      ),
+    );
+    if (result != null && mounted) {
+      setState(() {
+        _webdavUrlCtrl.text = result.url;
+        if (_nameCtrl.text.trim().isEmpty) {
+          _nameCtrl.text = result.name;
+        }
+      });
+    }
+  }
+
   void _submit() {
     final nowId =
         widget.existing?.id ?? 'src_${DateTime.now().millisecondsSinceEpoch}';
@@ -205,26 +280,26 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SegmentedButton<MediaSourceType>(
-                segments: const [
-                  ButtonSegment(
-                    value: MediaSourceType.local,
-                    icon: Icon(Icons.folder_outlined),
-                    label: Text('本地文件夹'),
+              Row(
+                children: [
+                  _buildTypeButton(
+                    MediaSourceType.local,
+                    Icons.folder_outlined,
+                    '本地',
                   ),
-                  ButtonSegment(
-                    value: MediaSourceType.smb,
-                    icon: Icon(Icons.dns_outlined),
-                    label: Text('SMB / NAS'),
+                  const SizedBox(width: 8),
+                  _buildTypeButton(
+                    MediaSourceType.smb,
+                    Icons.dns_outlined,
+                    'SMB',
                   ),
-                  ButtonSegment(
-                    value: MediaSourceType.webdav,
-                    icon: Icon(Icons.cloud_outlined),
-                    label: Text('WebDAV'),
+                  const SizedBox(width: 8),
+                  _buildTypeButton(
+                    MediaSourceType.webdav,
+                    Icons.cloud_outlined,
+                    'WebDAV',
                   ),
                 ],
-                selected: {_type},
-                onSelectionChanged: (sel) => setState(() => _type = sel.first),
               ),
               const SizedBox(height: 16),
               TextField(
@@ -381,12 +456,32 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
                   ),
                 ),
               ] else ...[
-                TextField(
-                  controller: _webdavUrlCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'WebDAV 地址 *',
-                    hintText: 'https://nas.example.com:5006/dav',
-                    border: OutlineInputBorder(),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _webdavUrlCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'WebDAV 地址 *',
+                          hintText: 'http://192.168.1.107:50045',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: _browseWebDav,
+                      icon: const Icon(Icons.folder_open),
+                      label: const Text('浏览'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '可只填服务器地址，点「浏览」点选文件夹，不用手打完整路径',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
                 const SizedBox(height: 12),
