@@ -8,6 +8,7 @@ import '../../core/l10n/app_localizations.dart';
 import '../../core/layout/responsive_layout.dart';
 import '../../core/models/media_item.dart';
 import '../../core/models/source_config.dart';
+import '../../core/previews/preview_launcher.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/sources/media_source.dart';
 import '../../core/theme/app_themes.dart';
@@ -191,6 +192,22 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     } finally {
       if (mounted) setState(() => _batchBusy = false);
     }
+  }
+
+  Future<void> _startBackgroundPreviews() async {
+    final localRoots = _sources
+        .where((s) => s.type == MediaSourceType.local)
+        .map((s) => s.rootPath)
+        .toList();
+    if (localRoots.isEmpty) {
+      _showSnack('请先在媒体库加入本地文件夹，再启动后台预览');
+      return;
+    }
+    final result = await const PreviewLauncher().startAll(localRoots);
+    _showSnack(
+      result.message,
+      duration: const Duration(seconds: 4),
+    );
   }
 
   void _showSnack(
@@ -1535,6 +1552,29 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                           _filter = _LibraryFilter.trashed;
                                           _loadData();
                                         },
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Tooltip(
+                                        message:
+                                            '为所有本地视频后台生成预览图，关闭程序也会继续',
+                                        child: FilledButton.tonalIcon(
+                                          onPressed: _startBackgroundPreviews,
+                                          icon: const Icon(
+                                            Icons.play_circle_outline,
+                                            size: 16,
+                                          ),
+                                          label: const Text('后台预览'),
+                                          style: FilledButton.styleFrom(
+                                            minimumSize: const Size(0, 34),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                            ),
+                                            textStyle: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ],
                                   ),

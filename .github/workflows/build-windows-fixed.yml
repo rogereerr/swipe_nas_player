@@ -37,6 +37,9 @@ jobs:
           CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
         run: flutter build windows --release
 
+      - name: Compile detached preview worker
+        run: dart compile exe lib/core/previews/preview_worker_core.dart -o build/windows/x64/runner/Release/preview_worker.exe
+
       - name: Package release folder
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath swipe-nas-player-windows.zip
