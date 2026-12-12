@@ -76,6 +76,12 @@ class MockWebSource with SequentialBatchTrash implements MediaSource {
   Future<Uint8List?> fetchSidecarBytes(MediaItem item) async => null;
 
   @override
+  Future<bool> previewsAvailable(List<MediaItem> items) async => false;
+
+  @override
+  Future<bool> requestPreviewGeneration() async => false;
+
+  @override
   Future<String> moveToTrash(MediaItem item) async =>
       'mock://$kSwipeTrashFolderName/${item.title}';
 

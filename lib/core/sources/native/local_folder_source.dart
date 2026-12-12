@@ -155,6 +155,12 @@ class LocalFolderSource implements MediaSource {
   }
 
   @override
+  Future<bool> previewsAvailable(List<MediaItem> items) async => false;
+
+  @override
+  Future<bool> requestPreviewGeneration() async => false;
+
+  @override
   Future<String> moveToTrash(MediaItem item) async {
     final moved = await moveManyToTrash([item]);
     return moved[item.id] ?? item.uri;

@@ -33,6 +33,12 @@ class WebDavSourceStub with SequentialBatchTrash implements MediaSource {
   Future<Uint8List?> fetchSidecarBytes(MediaItem item) async => null;
 
   @override
+  Future<bool> previewsAvailable(List<MediaItem> items) async => false;
+
+  @override
+  Future<bool> requestPreviewGeneration() async => false;
+
+  @override
   Future<String> moveToTrash(MediaItem item) async {
     throw UnsupportedError('WebDAV 数据源将在 v1.1 版本开放。');
   }

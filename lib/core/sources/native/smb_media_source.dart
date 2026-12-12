@@ -115,6 +115,12 @@ class SmbMediaSource with SequentialBatchTrash implements MediaSource {
   @override
   Future<Uint8List?> fetchSidecarBytes(MediaItem item) async => null;
 
+  @override
+  Future<bool> previewsAvailable(List<MediaItem> items) async => false;
+
+  @override
+  Future<bool> requestPreviewGeneration() async => false;
+
   /// Opens a [RandomAccessByteSource] for [SmbStreamProxy] to serve HTTP Range
   /// requests directly from the SMB share.
   Future<RandomAccessByteSource?> openByteSource(String relativeOrFullPath) async {
