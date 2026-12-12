@@ -34,10 +34,6 @@ class FeedPage extends ConsumerStatefulWidget {
 class _FeedPageState extends ConsumerState<FeedPage> {
   late final PageController _pageController;
   late final PlayerPoolController _pool;
-  // Stable tear-off so the pause hook can be unregistered by identity on dispose.
-  Future<void> Function()? _pauseHook;
-  // Riverpod forbids ref.read() inside dispose(); cache the notifier method.
-  void Function(Future<void> Function()?)? _unregisterPauseHook;
   String? _lastPlaylistSignature;
 
   PlaybackViewTracker _viewTracker = PlaybackViewTracker();
@@ -74,10 +70,7 @@ class _FeedPageState extends ConsumerState<FeedPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(immersiveFeedProvider.notifier).setImmersive(false);
-      final pauseHookNotifier = ref.read(activePauseHookProvider.notifier);
-      _pauseHook = _pool.pauseActive;
-      _unregisterPauseHook = pauseHookNotifier.unregister;
-      pauseHookNotifier.register(_pauseHook);
+      ref.read(activePauseHookProvider.notifier).register(_pool.pauseActive);
       final state = ref.read(feedControllerProvider);
       if (state.items.isEmpty) {
         ref
@@ -93,9 +86,6 @@ class _FeedPageState extends ConsumerState<FeedPage> {
   void dispose() {
     _viewTickTimer?.cancel();
     unawaited(_completedSub?.cancel());
-    if (_pauseHook != null && _unregisterPauseHook != null) {
-      _unregisterPauseHook!(_pauseHook);
-    }
     if (_isLandscape || _clearScreenMode) {
       unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
       unawaited(SystemChrome.setPreferredOrientations(const []));
