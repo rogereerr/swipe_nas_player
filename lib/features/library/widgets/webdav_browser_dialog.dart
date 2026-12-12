@@ -288,7 +288,9 @@ class _WebDavBrowserDialogState extends State<WebDavBrowserDialog> {
   }
 
   void _pickCurrent() {
-    final url = _currentHref == '/' ? '$base/' : _absoluteUri(_currentHref).toString();
+    final url = _currentHref == '/'
+        ? '$_base/'
+        : _absoluteUri(_currentHref).toString();
     final name = _stack.isEmpty
         ? Uri.parse(_base).host
         : _stack.last.name;
