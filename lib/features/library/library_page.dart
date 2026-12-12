@@ -1406,12 +1406,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (_sources.isNotEmpty)
-                        SizedBox(
-                          height: 38,
-                          child: ListView(
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            children: [
+                        _ScrollablePills(
+                          children: [
                               Padding(
                                 padding: const EdgeInsets.only(right: 6),
                                 child: ChoiceChip(
@@ -1500,8 +1496,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                     deleteButtonTooltipMessage: '管理媒体库',
                                   ),
                                 ),
-                            ],
-                          ),
+                          ],
                         ),
                       SizedBox(
                         key: const Key('library_status_filter_row'),
@@ -1765,6 +1760,130 @@ class _FolderCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 横向可滚动的标签行：内容溢出时两端显示半透明翻页箭头，
+/// 点击箭头翻一屏，也可用鼠标滚轮/触摸横向拖动。
+class _ScrollablePills extends StatefulWidget {
+  const _ScrollablePills({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  State<_ScrollablePills> createState() => _ScrollablePillsState();
+}
+
+class _ScrollablePillsState extends State<_ScrollablePills> {
+  final ScrollController _ctrl = ScrollController();
+  bool _canBack = false;
+  bool _canForward = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl.addListener(_syncArrows);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncArrows());
+  }
+
+  @override
+  void didUpdateWidget(covariant _ScrollablePills oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncArrows());
+  }
+
+  void _syncArrows() {
+    if (!_ctrl.hasClients) return;
+    final pos = _ctrl.position;
+    final back = pos.pixels > 1;
+    final forward = pos.pixels < pos.maxScrollExtent - 1;
+    if (back != _canBack || forward != _canForward) {
+      setState(() {
+        _canBack = back;
+        _canForward = forward;
+      });
+    }
+  }
+
+  void _page(bool forward) {
+    if (!_ctrl.hasClients) return;
+    final width = context.size?.width ?? 300;
+    final target = (_ctrl.offset + (forward ? width * 0.8 : -width * 0.8))
+        .clamp(0.0, _ctrl.position.maxScrollExtent);
+    _ctrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.removeListener(_syncArrows);
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Widget _arrow(bool forward, Color bg) {
+    return Positioned(
+      top: 0,
+      bottom: 0,
+      left: forward ? null : 0,
+      right: forward ? 0 : null,
+      child: IgnorePointer(
+        ignoring: false,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: forward
+                  ? [bg.withValues(alpha: 0), bg]
+                  : [bg, bg.withValues(alpha: 0)],
+            ),
+          ),
+          child: Padding(
+            padding: EdgeInsets.only(left: forward ? 0 : 4, right: forward ? 4 : 0),
+            child: Align(
+              alignment: forward ? Alignment.centerRight : Alignment.centerLeft,
+              widthFactor: 1.6,
+              child: Material(
+                color: bg,
+                shape: const CircleBorder(),
+                child: IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(width: 26, height: 26),
+                  icon: Icon(
+                    forward ? Icons.chevron_right : Icons.chevron_left,
+                    size: 18,
+                  ),
+                  onPressed: () => _page(forward),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = Theme.of(context).colorScheme.surface;
+    return SizedBox(
+      height: 38,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          ListView(
+            controller: _ctrl,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            children: widget.children,
+          ),
+          if (_canBack) _arrow(false, bg),
+          if (_canForward) _arrow(true, bg),
+        ],
       ),
     );
   }
