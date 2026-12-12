@@ -68,9 +68,13 @@ class _AdaptiveShell extends ConsumerWidget {
     final isImmersiveFeed =
         selectedIndex == 0 && ref.watch(immersiveFeedProvider);
     final l10n = AppLocalizations.of(context);
+    // Keep the thumbnail worker's render surface attached to the tree. Without
+    // this, media_kit.screenshot() never produces a frame for remote videos.
+    final thumbSurface = ref.read(thumbnailServiceProvider).workerSurface;
 
+    Widget shell;
     if (useRail) {
-      return Scaffold(
+      shell = Scaffold(
         body: Row(
           children: [
             if (!isImmersiveFeed) ...[
@@ -102,10 +106,9 @@ class _AdaptiveShell extends ConsumerWidget {
           ],
         ),
       );
-    }
-
-    return Scaffold(
-      body: _pages[selectedIndex],
+    } else {
+      shell = Scaffold(
+        body: _pages[selectedIndex],
       bottomNavigationBar: isImmersiveFeed
           ? null
           : FrostedBottomBarShell(
@@ -132,6 +135,29 @@ class _AdaptiveShell extends ConsumerWidget {
                 ],
               ),
             ),
+      );
+    }
+
+    // 1x1 offscreen surface: a real Video widget is mounted (so media_kit can
+    // capture frames) but stays invisible and non-interactive to the user.
+    return Stack(
+      children: [
+        shell,
+        ValueListenableBuilder<Widget?>(
+          valueListenable: thumbSurface,
+          builder: (context, surface, _) {
+            return surface == null
+                ? const SizedBox.shrink()
+                : Positioned(
+                    left: 0,
+                    top: 0,
+                    width: 1,
+                    height: 1,
+                    child: IgnorePointer(child: surface),
+                  );
+          },
+        ),
+      ],
     );
   }
 }

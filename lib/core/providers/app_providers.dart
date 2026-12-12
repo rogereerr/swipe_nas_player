@@ -253,3 +253,19 @@ final appPreferencesProvider =
 final navigationTabProvider = NotifierProvider<NavigationTabNotifier, int>(
   NavigationTabNotifier.new,
 );
+
+/// One-shot request from the player to the library: open folder mode and jump
+/// to this relative folder path. Consumed once by [LibraryPage].
+class LibraryFolderJumpNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void request(String folderPath) => state = folderPath;
+
+  void consume() => state = null;
+}
+
+final libraryFolderJumpProvider =
+    NotifierProvider<LibraryFolderJumpNotifier, String?>(
+  LibraryFolderJumpNotifier.new,
+);

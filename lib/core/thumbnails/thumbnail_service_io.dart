@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -38,6 +39,12 @@ class ThumbnailService {
   VideoPlayerHandle? _workerPlayer;
   bool _processing = false;
   bool _disposed = false;
+
+  /// The offscreen render surface for the shared worker player. media_kit's
+  /// `Player.screenshot()` only yields frames once a [Video] widget built from
+  /// the matching [VideoController] is attached to the widget tree. The app
+  /// mounts this widget at 1x1 px so screenshots succeed without being visible.
+  final ValueNotifier<Widget?> workerSurface = ValueNotifier<Widget?>(null);
 
   Future<Directory> _ensureCacheDir() async {
     if (_cacheDir != null) return _cacheDir!;
@@ -158,16 +165,32 @@ class ThumbnailService {
 
     _workerPlayer ??= await engine.createPlayer();
     final player = _workerPlayer!;
+    // Mount the worker's render surface once. Without an attached Video widget
+    // media_kit.screenshot() returns null forever, which is why remote videos
+    // never got previews while continuously downloading data in the background.
+    if (workerSurface.value == null) {
+      workerSurface.value = SizedBox(
+        width: 1,
+        height: 1,
+        child: player.buildVideoWidget(),
+      );
+    }
     await player.setVolume(0);
     await player.open(uri, play: true);
 
-    await Future<void>.delayed(const Duration(milliseconds: 450));
+    // Let libmpv initialize the video output and decode a first frame.
+    // HTTP Range is random-access: seeking to 10% of the timeline only fetches
+    // a small window near that byte offset (measured ~128 KB), NOT 10% of the
+    // file. Cap at 3–15 s so we skip intro black frames without a huge body.
+    await Future<void>.delayed(const Duration(milliseconds: 600));
     final duration = player.currentDuration;
+    var target = const Duration(seconds: 8);
     if (duration > Duration.zero) {
-      final targetMs = (duration.inMilliseconds * 0.1).round().clamp(500, 3000);
-      await player.seek(Duration(milliseconds: targetMs));
-      await Future<void>.delayed(const Duration(milliseconds: 250));
+      final tenPercent = duration.inMilliseconds ~/ 10;
+      target = Duration(milliseconds: tenPercent.clamp(3000, 15000));
     }
+    await player.seek(target);
+    await Future<void>.delayed(const Duration(milliseconds: 400));
     await player.pause();
 
     final bytes = await player.screenshot();
@@ -238,6 +261,8 @@ class ThumbnailService {
     _pendingById.clear();
     await _workerPlayer?.dispose();
     _workerPlayer = null;
+    workerSurface.value = null;
+    workerSurface.dispose();
   }
 }
 

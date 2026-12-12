@@ -611,6 +611,22 @@ class _FeedPageState extends ConsumerState<FeedPage> {
                 onExitAudioOnly: () =>
                     ref.read(audioOnlyModeProvider.notifier).setAudioOnly(false),
                 onToggleLandscape: () => _setLandscape(!_isLandscape),
+                onBackToFolder: () {
+                  final relativePath = item.relativePath;
+                  final parts = relativePath.split('/')
+                      .where((s) => s.isNotEmpty)
+                      .toList(growable: false);
+                  // Folder containing the video = all segments but the file name.
+                  final folder = parts.length > 1
+                      ? parts.sublist(0, parts.length - 1).join('/')
+                      : '';
+                  unawaited(ref.read(activePauseHookProvider)?.call());
+                  ref.read(immersiveFeedProvider.notifier).setImmersive(false);
+                  ref
+                      .read(libraryFolderJumpProvider.notifier)
+                      .request(folder);
+                  ref.read(navigationTabProvider.notifier).selectTab(1);
+                },
               );
             },
           ),
@@ -635,6 +651,7 @@ class _FeedItemSlide extends StatefulWidget {
     required this.onExitClearScreen,
     required this.onExitAudioOnly,
     required this.onToggleLandscape,
+    required this.onBackToFolder,
   });
 
   final MediaItem item;
@@ -650,6 +667,7 @@ class _FeedItemSlide extends StatefulWidget {
   final VoidCallback onExitClearScreen;
   final VoidCallback onExitAudioOnly;
   final VoidCallback onToggleLandscape;
+  final VoidCallback onBackToFolder;
 
   @override
   State<_FeedItemSlide> createState() => _FeedItemSlideState();
@@ -834,6 +852,26 @@ class _FeedItemSlideState extends State<_FeedItemSlide> {
           onLongPressMenu: widget.onOpenLongPressMenu,
           child: mediaContent,
         ),
+        // Back to the current folder in the library (top-left, out of the way).
+        if (!widget.isClearScreen)
+          Positioned(
+            left: 12,
+            top: 12,
+            child: Opacity(
+              opacity: 0.82,
+              child: IconButton(
+                key: const Key('feed_back_to_folder'),
+                tooltip: '回到文件夹',
+                icon: const Icon(
+                  Icons.folder_open_rounded,
+                  color: Colors.white,
+                  size: 24,
+                  shadows: [Shadow(blurRadius: 8, color: Colors.black87)],
+                ),
+                onPressed: widget.onBackToFolder,
+              ),
+            ),
+          ),
         if (!widget.isClearScreen) ...[
           // Clean heart icon only (no circular background wrapper)
           Positioned(

@@ -53,6 +53,15 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   @override
   void initState() {
     super.initState();
+    // If the player requested a "back to folder" jump, land directly in folder
+    // mode at the video's parent folder instead of the flat grid.
+    final jump = ref.read(libraryFolderJumpProvider);
+    if (jump != null) {
+      _folderMode = true;
+      _folderPath = jump;
+      _showAllRecursive = false;
+      ref.read(libraryFolderJumpProvider.notifier).consume();
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadData());
   }
 

@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
 import '../models/media_item.dart';
 import '../player/video_engine.dart';
 
@@ -14,6 +18,8 @@ class ThumbnailService {
   final int maxCacheBytes;
   final Duration interJobDelay;
 
+  final ValueNotifier<Widget?> workerSurface = ValueNotifier<Widget?>(null);
+
   Future<String?> getCachedPath(String itemId) async => null;
 
   Future<String?> requestThumbnail(
@@ -28,5 +34,7 @@ class ThumbnailService {
 
   Future<void> clearCache() async {}
 
-  Future<void> dispose() async {}
+  Future<void> dispose() async {
+    workerSurface.dispose();
+  }
 }
