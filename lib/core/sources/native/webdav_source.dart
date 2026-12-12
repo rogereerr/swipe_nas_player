@@ -49,9 +49,19 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
 
   Uri _childUri(String relativePath) {
     final root = _rootUri;
-    final base = root.path.endsWith('/') ? root.path : '${root.path}/';
+    // Build the path from the normalized (decoded) root, then let Uri.parse
+    // encode it exactly once. Uri.replace(path:) would re-encode an already
+    // percent-encoded root (%xx -> %25xx), turning a Chinese folder into a
+    // duplicated/404 path. Preserve scheme/host/port/userinfo from the root.
+    final base = _normalizedRootPath;
     final clean = relativePath.split('/').where((s) => s.isNotEmpty).join('/');
-    return root.replace(path: '$base$clean');
+    final fullPath = clean.isEmpty ? '$base/' : '$base/$clean';
+    // A filename may contain a literal '%' (e.g. "100%"). Escape stray ones
+    // so Uri.parse never throws "Illegal percent encoding in URI".
+    final safePath =
+        fullPath.replaceAllMapped(RegExp(r'%(?![0-9a-fA-F]{2})'), (_) => '%25');
+    final port = root.hasPort ? ':${root.port}' : '';
+    return Uri.parse('${root.scheme}://${root.host}$port$safePath');
   }
 
   String _decodeXmlEntities(String value) => value
@@ -64,29 +74,45 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
   String _decodePercentSafely(String value) {
     try {
       return Uri.decodeFull(value);
-    } on FormatException {
+    } catch (_) {
+      // Uri.decodeFull throws ArgumentError on already-decoded non-ASCII and
+      // FormatException on a stray '%'. Keep the original on either.
       return value;
     }
   }
+
+  /// Decode a path until stable (Synology may double-encode hrefs and root
+  /// paths, e.g. %25E6%259D%258F). Both the root and each href are normalized
+  /// through this so prefix matching and re-encoding always agree.
+  String _decodePathFully(String value) {
+    var v = value;
+    for (var i = 0; i < 4; i++) {
+      final next = _decodePercentSafely(v);
+      if (next == v) break;
+      v = next;
+    }
+    return v;
+  }
+
+  /// Root path decoded to a stable, trailing-slash-free form. Using this BOTH
+  /// for prefix stripping and for re-encoding prevents the mismatch that made
+  /// a browser-picked Chinese folder resolve to a duplicated path (HTTP 404).
+  String get _normalizedRootPath =>
+      _decodePathFully(_rootUri.path).replaceAll(RegExp(r'/+$'), '');
 
   String _relativeFromHref(String href) {
     var raw = href.replaceAll(RegExp(r'<!\[CDATA\[|\]\]>'), '');
     final parsed = Uri.tryParse(raw);
     final usedParsedPath = parsed != null && parsed.path.isNotEmpty;
     var path = usedParsedPath ? parsed.path : raw;
-    // Some servers (e.g. Synology) put XML entities in hrefs. Uri.path already
-    // decodes %xx when parsing succeeds, but when parsing fails we fall back to
-    // the raw href and must decode percent sequences ourselves. Otherwise
-    // Chinese filenames show up as @%E5%B0%8F%E6%9C%A8... instead of @小木...
-    path = _decodeXmlEntities(path);
-    // Synology double-encodes many hrefs (%25E6%259D%258F...). Uri.path
-    // decodes only one layer, so decode once more to store a readable path.
-    // Safe even if the name contains a literal '%': _decodePercentSafely
-    // returns the original value on FormatException.
-    path = _decodePercentSafely(path);
-    final rootPath = _rootUri.path;
-    final prefix = rootPath.endsWith('/') ? rootPath : '$rootPath/';
-    if (path.startsWith(prefix)) path = path.substring(prefix.length);
+    // Uri.path already decodes one %xx layer; normalize any remaining layers
+    // and XML entities to a readable path before stripping the root prefix.
+    path = _decodePathFully(_decodeXmlEntities(path));
+    final rootPath = _normalizedRootPath;
+    final prefix = rootPath.isEmpty ? '' : '$rootPath/';
+    if (prefix.isNotEmpty && path.startsWith(prefix)) {
+      path = path.substring(prefix.length);
+    }
     return path.split('/').where((s) => s.isNotEmpty).join('/');
   }
 

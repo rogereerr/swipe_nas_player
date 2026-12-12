@@ -1870,6 +1870,11 @@ class _ScrollablePillsState extends State<_ScrollablePills> {
   @override
   Widget build(BuildContext context) {
     final bg = Theme.of(context).colorScheme.surface;
+    // 手机端直接触摸横滑即可，显示翻页箭头反而拥挤；仅桌面端显示。
+    final desktop = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.macOS ||
+            defaultTargetPlatform == TargetPlatform.linux);
     return SizedBox(
       height: 38,
       child: Stack(
@@ -1881,8 +1886,8 @@ class _ScrollablePillsState extends State<_ScrollablePills> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             children: widget.children,
           ),
-          if (_canBack) _arrow(false, bg),
-          if (_canForward) _arrow(true, bg),
+          if (desktop && _canBack) _arrow(false, bg),
+          if (desktop && _canForward) _arrow(true, bg),
         ],
       ),
     );
