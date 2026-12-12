@@ -40,7 +40,7 @@
 
 ## 下载安装
 
-前往本仓库的 [Releases](../../releases) 页面下载对应平台的产物：
+前往本仓库的 [Releases](https://github.com/rogereerr/swipe_nas_player/releases) 页面下载对应平台的产物：
 
 - **Android**：`swipe_nas_player_v1.1.0_arm64-v8a.apk`
 - **Windows**：`swipe-nas-player-windows-app-v1.1.0.zip`（解压后运行 `swipe_nas_player.exe`）
