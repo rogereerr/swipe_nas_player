@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import '../../models/media_item.dart';
 import '../../models/source_config.dart';
 import '../media_source.dart';
@@ -27,6 +28,9 @@ class WebDavSourceStub with SequentialBatchTrash implements MediaSource {
   Future<Uri> resolvePlayableUri(MediaItem item) async {
     throw UnsupportedError('WebDAV 数据源将在 v1.1 版本开放。');
   }
+
+  @override
+  Future<Uint8List?> fetchSidecarBytes(MediaItem item) async => null;
 
   @override
   Future<String> moveToTrash(MediaItem item) async {

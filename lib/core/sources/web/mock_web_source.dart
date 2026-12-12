@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import '../../models/media_item.dart';
 import '../../models/source_config.dart';
 import '../media_source.dart';
@@ -70,6 +71,9 @@ class MockWebSource with SequentialBatchTrash implements MediaSource {
 
   @override
   Future<Uri> resolvePlayableUri(MediaItem item) async => Uri.parse(item.uri);
+
+  @override
+  Future<Uint8List?> fetchSidecarBytes(MediaItem item) async => null;
 
   @override
   Future<String> moveToTrash(MediaItem item) async =>

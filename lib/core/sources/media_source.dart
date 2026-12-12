@@ -68,9 +68,9 @@ abstract interface class MediaSource {
 
   /// Returns bytes of a pre-generated sidecar thumbnail stored next to the
   /// video (e.g. `<video>.jpg` on a NAS), or `null` if the backend has no such
-  /// concept. Default `null` keeps local/SMB/web sources unchanged; WebDAV
-  /// overrides it with a single authenticated HTTP GET.
-  Future<Uint8List?> fetchSidecarBytes(MediaItem item) async => null;
+  /// concept. WebDAV implements it with a single authenticated HTTP GET;
+  /// all other sources return `null` and keep the frame-extraction path.
+  Future<Uint8List?> fetchSidecarBytes(MediaItem item);
 
   /// Safely moves [item] into `<root>/.swipe_trash/` and returns the new URI.
   Future<String> moveToTrash(MediaItem item);

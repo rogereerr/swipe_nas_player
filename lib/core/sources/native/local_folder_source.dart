@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -127,6 +128,9 @@ class LocalFolderSource implements MediaSource {
     }
     return Uri.file(item.uri);
   }
+
+  @override
+  Future<Uint8List?> fetchSidecarBytes(MediaItem item) async => null;
 
   @override
   Future<String> moveToTrash(MediaItem item) async {

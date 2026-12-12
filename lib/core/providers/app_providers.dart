@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -198,7 +199,7 @@ final thumbnailServiceProvider = Provider<ThumbnailService>((ref) {
   // (generated on the NAS). Resolving it is a single small authenticated GET,
   // far cheaper than opening/seeking/screenshotting the video itself. Other
   // source types use the interface default (null) and keep the old path.
-  ThumbnailSidecarResolver sidecarResolver = (item) async {
+  Future<Uint8List?> sidecarResolver(MediaItem item) async {
     if (item.sourceType != MediaSourceType.webdav) return null;
     try {
       final sources = await ref.read(mediaStatsRepositoryProvider).getSources();
@@ -210,7 +211,7 @@ final thumbnailServiceProvider = Provider<ThumbnailService>((ref) {
     } catch (_) {
       return null;
     }
-  };
+  }
   final service = ThumbnailService(
     engine: engine,
     sidecarResolver: sidecarResolver,
