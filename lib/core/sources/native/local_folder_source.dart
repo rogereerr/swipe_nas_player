@@ -89,6 +89,8 @@ class LocalFolderSource implements MediaSource {
       await for (final entity in dir.list(followLinks: false)) {
         final base = p.basename(entity.path);
         if (base.startsWith('.')) continue;
+        // Skip generated preview sidecar folders during video discovery.
+        if (base == kLocalPreviewFolderName) continue;
 
         if (entity is Directory) {
           await _walkDirectory(entity, out, seenUris);
@@ -130,7 +132,27 @@ class LocalFolderSource implements MediaSource {
   }
 
   @override
-  Future<Uint8List?> fetchSidecarBytes(MediaItem item) async => null;
+  Future<Uint8List?> fetchSidecarBytes(MediaItem item) async {
+    // content:// URIs (Android MediaStore) have no adjacent preview folder.
+    if (item.uri.startsWith('content://')) return null;
+    try {
+      // Preview lives in a dedicated sub-folder next to the video itself,
+      // named after the full video file name + .jpg, e.g.
+      //   L:/Videos/series/swipe_nas_player预览/C.Nplay.mp4.jpg
+      final sidecar = File(
+        p.join(
+          p.dirname(item.uri),
+          kLocalPreviewFolderName,
+          '${p.basename(item.uri)}.jpg',
+        ),
+      );
+      if (!await sidecar.exists()) return null;
+      final bytes = await sidecar.readAsBytes();
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    }
+  }
 
   @override
   Future<String> moveToTrash(MediaItem item) async {

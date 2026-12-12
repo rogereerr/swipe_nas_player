@@ -23,6 +23,12 @@ const Set<String> kSupportedVideoExtensions = {
 /// Folder name used inside a source root for safe reversible deletion.
 const String kSwipeTrashFolderName = '.swipe_trash';
 
+/// Sub-folder (inside each local video's own directory) holding pre-generated
+/// preview JPEGs for desktop local sources, e.g.
+/// `L:/Videos/series/swipe_nas_player预览/<video file name>.jpg`.
+/// A dedicated folder keeps previews out of the video listing.
+const String kLocalPreviewFolderName = 'swipe_nas_player预览';
+
 /// Reserved source ID & root marker for default device-wide local media scan.
 const String kDefaultDeviceMediaSourceId = 'local_device_media_default';
 const String kDefaultDeviceMediaRoot = 'mediastore://all';

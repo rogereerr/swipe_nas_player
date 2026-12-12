@@ -195,12 +195,16 @@ final localLlmClientProvider = Provider<LocalLlmClient>((ref) {
 
 final thumbnailServiceProvider = Provider<ThumbnailService>((ref) {
   final engine = ref.watch(videoEngineProvider);
-  // Remote WebDAV videos can carry a pre-generated `<video>.jpg` sidecar
-  // (generated on the NAS). Resolving it is a single small authenticated GET,
-  // far cheaper than opening/seeking/screenshotting the video itself. Other
-  // source types use the interface default (null) and keep the old path.
+  // WebDAV videos carry a small `<video>.jpg` sidecar on the NAS; local
+  // desktop videos carry a full-size preview in a `swipe_nas_player预览/`
+  // sub-folder next to the video. Resolving an existing sidecar is a single
+  // small read, far cheaper than opening/seeking/screenshotting the video.
+  // Other source types (SMB, mock) keep the frame-extraction path.
   Future<Uint8List?> sidecarResolver(MediaItem item) async {
-    if (item.sourceType != MediaSourceType.webdav) return null;
+    if (item.sourceType != MediaSourceType.webdav &&
+        item.sourceType != MediaSourceType.local) {
+      return null;
+    }
     try {
       final sources = await ref.read(mediaStatsRepositoryProvider).getSources();
       final config = sources.where((s) => s.id == item.sourceId).firstOrNull;

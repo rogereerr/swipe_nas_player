@@ -526,6 +526,19 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           .upsertDiscoveredItems(discovered);
       await ref.read(feedControllerProvider.notifier).reloadFromRepository();
       _showSnack('扫描完成：在「${config.name}」发现 ${discovered.length} 个视频');
+
+      // New local library: automatically generate full-size preview sidecars
+      // in a `swipe_nas_player预览` folder next to each video, in background.
+      // Already-generated previews are skipped, so repeat scans are cheap.
+      if (config.type == MediaSourceType.local && discovered.isNotEmpty) {
+        final queued = await ref.read(thumbnailServiceProvider).backfillLocalPreviews(
+          discovered,
+          (item) => source.resolvePlayableUri(item),
+        );
+        if (queued > 0) {
+          _showSnack('已开始后台生成 $queued 个预览图（放在各视频旁的 swipe_nas_player预览 文件夹）');
+        }
+      }
     } catch (e) {
       _showSnack('扫描失败：$e');
     } finally {

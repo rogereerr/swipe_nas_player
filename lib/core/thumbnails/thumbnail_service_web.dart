@@ -33,6 +33,14 @@ class ThumbnailService {
 
   void cancelPending(String itemId) {}
 
+  String? localPreviewPath(MediaItem item) => null;
+
+  Future<int> backfillLocalPreviews(
+    List<MediaItem> items,
+    ThumbnailUriResolver uriResolver,
+  ) async =>
+      0;
+
   Future<int> getCacheSizeBytes() async => 0;
 
   Future<void> clearCache() async {}

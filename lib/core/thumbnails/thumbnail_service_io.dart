@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/media_item.dart';
 import '../player/video_engine.dart';
+import '../sources/media_source.dart';
 import '../sources/native/local_media_bridge.dart';
 
 /// Callback resolving a playable URI for thumbnail extraction.
@@ -225,6 +226,21 @@ class ThumbnailService {
 
       final outFile = File(outPath);
       await outFile.writeAsBytes(bytes, flush: true);
+
+      // Persist the full-resolution frame as a local preview sidecar so later
+      // sessions (and other devices sharing the folder) skip frame extraction.
+      final previewPath = job.previewPath;
+      if (previewPath != null) {
+        try {
+          final pf = File(previewPath);
+          await pf.parent.create(recursive: true);
+          if (!await pf.exists() || (await pf.length()) == 0) {
+            await pf.writeAsBytes(bytes, flush: true);
+          }
+        } catch (_) {
+          // Sidecar write is best-effort; cache thumbnail already saved.
+        }
+      }
       return outFile.path;
     } finally {
       // Always stop the shared worker. If open/seek/screenshot throws, leaving
@@ -232,6 +248,58 @@ class ThumbnailService {
       // long after the user left the page.
       await player.stop();
     }
+  }
+
+  /// Preview sidecar path for a local video: a dedicated folder next to the
+  /// video, named after the full file name (e.g. `a.mp4.jpg`).
+  String? localPreviewPath(MediaItem item) {
+    if (item.sourceType != MediaSourceType.local) return null;
+    if (item.uri.startsWith('content://')) return null;
+    try {
+      return p.join(
+        p.dirname(item.uri),
+        kLocalPreviewFolderName,
+        '${p.basename(item.uri)}.jpg',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Enqueue full-resolution preview generation for local videos whose
+  /// `swipe_nas_player预览` sidecar is still missing. Runs on the same single
+  /// worker in the background; calling repeatedly only fills gaps. Returns
+  /// the number of newly queued items. No-op on Android (hardware path) and
+  /// for non-local sources (WebDAV manages its own NAS sidecars).
+  Future<int> backfillLocalPreviews(
+    List<MediaItem> items,
+    ThumbnailUriResolver uriResolver,
+  ) async {
+    if (Platform.isAndroid) return 0;
+    if (_disposed) return 0;
+    var queued = 0;
+    for (final item in items) {
+      final previewPath = localPreviewPath(item);
+      if (previewPath == null) continue;
+      try {
+        final existing = File(previewPath);
+        if (await existing.exists() && (await existing.length()) > 0) continue;
+      } catch (_) {
+        continue;
+      }
+      if (_pendingById.containsKey(item.id)) continue;
+      final job = _ThumbJob(
+        item: item,
+        uriResolver: uriResolver,
+        completer: Completer<String?>(),
+        previewPath: previewPath,
+      );
+      _pendingById[item.id] = job;
+      _queue.addLast(job);
+      queued++;
+    }
+    if (queued > 0) unawaited(_drainQueue());
+    return queued;
   }
 
   Future<void> _enforceLruLimit(Directory dir) async {
@@ -303,9 +371,14 @@ class _ThumbJob {
     required this.item,
     required this.uriResolver,
     required this.completer,
+    this.previewPath,
   });
 
   final MediaItem item;
   final ThumbnailUriResolver uriResolver;
   final Completer<String?> completer;
+
+  /// When set, the extracted frame is also written here (local preview
+  /// sidecar) in addition to the hashed cache file.
+  final String? previewPath;
 }
