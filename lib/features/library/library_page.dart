@@ -584,16 +584,17 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         }
       }
 
-      // WebDAV source: probe one preview; if the NAS folder has none, ask the
-      // NAS-side trigger service to generate 1920x1080 previews in background.
-      // Idempotent on the NAS side, so repeat scans are safe.
+      // WebDAV source: always ask the NAS-side trigger service to check and
+      // backfill previews after a scan. The generator is idempotent (existing
+      // sidecars are skipped) and only does a cheap existence check per video,
+      // so this is safe to call on every scan. Probing a few sample videos was
+      // removed: it could not detect a deeply nested folder whose previews are
+      // ALL missing (the sample came from another folder that already had
+      // previews), which silently left such folders without any preview.
       if (config.type == MediaSourceType.webdav && discovered.isNotEmpty) {
-        final hasPreview = await source.previewsAvailable(discovered);
-        if (!hasPreview) {
-          final accepted = await source.requestPreviewGeneration();
-          if (accepted && mounted) {
-            _showSnack('已通知 NAS 后台生成预览图，稍后重新进入即可看到');
-          }
+        final accepted = await source.requestPreviewGeneration();
+        if (accepted && mounted) {
+          _showSnack('已通知 NAS 后台检查并补全预览图，稍后重新进入即可看到');
         }
       }
     } catch (e) {
