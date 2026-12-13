@@ -22,7 +22,7 @@ class WebDavScanCache {
     final existing = _file;
     if (existing != null) return existing;
     final dir = await getApplicationDocumentsDirectory();
-    final created = File('${dir.path}/${fileName}');
+    final created = File('${dir.path}/$fileName');
     _file = created;
     return created;
   }

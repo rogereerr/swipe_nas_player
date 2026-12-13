@@ -229,7 +229,7 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     // Start from the old baseline so subtrees that get incrementally skipped
     // keep their entries. Otherwise their grandchildren would vanish from the
     // baseline and be fully rescanned next time, defeating the optimization.
-    final freshBaseline = <String, String>.from(baseline);
+    final freshBaseline = Map<String, String>.from(baseline);
 
     // Bounded-concurrency breadth-first traversal. Each "wave" PROPFINDs up
     // to _scanConcurrency directories in parallel and collects the child
