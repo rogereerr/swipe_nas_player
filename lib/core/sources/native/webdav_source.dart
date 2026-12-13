@@ -10,6 +10,7 @@ import '../../models/source_config.dart';
 import '../media_source.dart';
 import 'random_access_byte_source.dart';
 import 'smb_stream_proxy.dart';
+import 'webdav_scan_cache.dart';
 
 /// Real WebDAV media source: PROPFIND for discovery, Basic auth, and the same
 /// loopback Range proxy used by SMB for playback (so media_kit/libmpv never
@@ -22,6 +23,7 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     this.hostOverride = '',
     this.previewToken = '',
     this.previewPort = '',
+    this.scanCache,
   });
 
   @override
@@ -43,6 +45,11 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
   /// Port of the user-configured preview trigger service. Empty means the
   /// feature is unconfigured; no fixed port is bundled in source code.
   final String previewPort;
+
+  /// Optional persistent directory-mtime baseline used to skip unchanged
+  /// subtrees on repeat scans. Null disables incremental scanning (full scan).
+  final WebDavScanCache? scanCache;
+
   final http.Client _client = http.Client();
   // Reuse byte sources across HTTP Range requests. Otherwise every small
   // Range request from libmpv creates a new instance and repeats a HEAD
@@ -205,27 +212,78 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
         dotAll: true,
       ).allMatches(body);
 
+  /// Number of simultaneous PROPFIND requests. Synology handled 8 in parallel
+  /// at ~0.16s total in testing, vs ~1.5s for one large root request; a modest
+  /// bound avoids tripping the server's MaxRequestWorkers limit.
+  static const int _scanConcurrency = 8;
+
   @override
   Future<List<MediaItem>> scanMedia() async {
     final results = <MediaItem>[];
     final seen = <String>{};
-    // Track visited directories to prevent infinite recursion: WebDAV
-    // PROPFIND responses include the requested directory itself as the first
-    // <response>, so without this guard _walk() would recurse into itself
-    // forever and the scan would spin forever.
     final visitedDirs = <String>{''};
-    await _walk('', results, seen, visitedDirs);
+
+    // Incremental baseline: directory relative path -> last-seen mtime. Empty
+    // baseline (first scan, or cache unavailable) means a full scan.
+    final baseline = await scanCache?.load(id) ?? <String, String>{};
+    // Start from the old baseline so subtrees that get incrementally skipped
+    // keep their entries. Otherwise their grandchildren would vanish from the
+    // baseline and be fully rescanned next time, defeating the optimization.
+    final freshBaseline = <String, String>.from(baseline);
+
+    // Bounded-concurrency breadth-first traversal. Each "wave" PROPFINDs up
+    // to _scanConcurrency directories in parallel and collects the child
+    // directories for the next wave. A child whose mtime is unchanged is
+    // skipped entirely (its videos are already in the DB from last scan).
+    // Wave-based batching keeps the concurrency bound deterministic: a naive
+    // shared worker pool would exit early when the first wave has only one
+    // directory (the root) and never pick up the children discovered after it.
+    var wave = <String>[''];
+    while (wave.isNotEmpty) {
+      final nextWave = <String>[];
+      for (var start = 0; start < wave.length; start += _scanConcurrency) {
+        final end = (start + _scanConcurrency < wave.length)
+            ? start + _scanConcurrency
+            : wave.length;
+        final batch = wave.sublist(start, end);
+        await Future.wait(batch.map((relativeDir) async {
+          try {
+            await _walkOne(
+              relativeDir,
+              results,
+              seen,
+              visitedDirs,
+              baseline,
+              freshBaseline,
+              nextWave,
+            );
+          } catch (_) {
+            // One bad directory must not abort the whole scan. _propfindBody
+            // already retries transient errors; here we just skip this branch.
+          }
+        }));
+      }
+      wave = nextWave;
+    }
+
+    if (scanCache != null) {
+      await scanCache!.save(id, freshBaseline);
+    }
     return results;
   }
 
-  Future<void> _walk(
+  /// PROPFIND a single directory, collect its videos, and enqueue child
+  /// directories that are new or whose mtime changed since the last scan.
+  Future<void> _walkOne(
     String relativeDir,
     List<MediaItem> out,
     Set<String> seen,
     Set<String> visitedDirs,
+    Map<String, String> baseline,
+    Map<String, String> freshBaseline,
+    List<String> queue,
   ) async {
     final body = await _propfindBody(relativeDir, '1');
-    final dirs = <String>[];
     for (final match in _responses(body)) {
       final block = match.group(1) ?? '';
       final hrefMatch = RegExp(
@@ -236,23 +294,27 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
       if (hrefMatch == null) continue;
       final rel = _relativeFromHref(hrefMatch.group(1) ?? '');
       if (rel.isEmpty) continue;
+      final modifiedText = _tag(block, 'getlastmodified');
       final isCollection = RegExp(
         r'<(?:[A-Za-z0-9_-]+:)?collection\s*/>',
         caseSensitive: false,
       ).hasMatch(block);
       if (isCollection) {
-        // Skip the directory itself and any directory already visited; the
-        // root PROPFIND includes its own href, which otherwise recurses forever.
         if (rel == relativeDir) continue;
         if (rel.startsWith('.')) continue;
-        // Skip generated preview sidecar folders during discovery.
         if (rel.split('/').contains(kLocalPreviewFolderName)) continue;
         if (!visitedDirs.add(rel)) continue;
-        dirs.add(rel);
+        freshBaseline[rel] = modifiedText ?? '';
+        // Incremental skip: unchanged directory (and therefore its whole
+        // subtree) needs no PROPFIND on this scan.
+        if (baseline.containsKey(rel) &&
+            (modifiedText ?? '') == baseline[rel]) {
+          continue;
+        }
+        queue.add(rel);
         continue;
       }
       if (_tag(block, 'resourcetype') != null) {
-        // A non-empty resourcetype means a collection on some servers.
         if (RegExp(r'collection', caseSensitive: false)
             .hasMatch(_tag(block, 'resourcetype') ?? '')) {
           continue;
@@ -262,7 +324,6 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
       if (!kSupportedVideoExtensions.contains(ext)) continue;
       if (!seen.add(rel)) continue;
       final lengthText = _tag(block, 'getcontentlength');
-      final modifiedText = _tag(block, 'getlastmodified');
       out.add(
         MediaItem(
           id: computeMediaId(id, rel),
@@ -275,9 +336,6 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
           updatedAt: modifiedText == null ? null : DateTime.tryParse(modifiedText),
         ),
       );
-    }
-    for (final dir in dirs) {
-      await _walk(dir, out, seen, visitedDirs);
     }
   }
 

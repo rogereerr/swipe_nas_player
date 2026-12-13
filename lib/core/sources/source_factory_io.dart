@@ -7,6 +7,7 @@ import 'native/random_access_byte_source.dart';
 import 'native/smb_media_source.dart';
 import 'native/smb_stream_proxy.dart';
 import 'native/webdav_source.dart';
+import 'native/webdav_scan_cache.dart';
 
 /// Native (Android / iOS / Desktop) source registry managing [MediaSource]
 /// instances and the shared singleton [SmbStreamProxy].
@@ -32,6 +33,7 @@ class MediaSourceRegistry {
   /// Port of the user-configured preview trigger service (empty = disabled).
   final String previewPort;
   late final SmbStreamProxy _proxy;
+  final WebDavScanCache _webDavScanCache = WebDavScanCache();
   final Map<String, MediaSource> _instances = {};
 
   Future<MediaSource> getOrCreate(SourceConfig config) async {
@@ -58,6 +60,7 @@ class MediaSourceRegistry {
           hostOverride: webDavHostOverride,
           previewToken: previewToken,
           previewPort: previewPort,
+          scanCache: _webDavScanCache,
         );
     }
     _instances[config.id] = created;
@@ -81,6 +84,9 @@ class MediaSourceRegistry {
   Future<void> remove(String sourceId) async {
     final instance = _instances.remove(sourceId);
     await instance?.dispose();
+    if (instance is WebDavSource) {
+      await _webDavScanCache.clear(sourceId);
+    }
   }
 
   Future<void> dispose() async {
