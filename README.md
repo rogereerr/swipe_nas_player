@@ -1,6 +1,6 @@
 # Swipe NAS Player（改造版）
 
-> **版本：** `1.1.0`（语义化版本）· 跨平台（Android / Windows）抖音式 NAS / 本地视频滑动播放器
+> **版本：** `1.1.1`（语义化版本）· 跨平台（Android / Windows）抖音式 NAS / 本地视频滑动播放器
 >
 > 离线优先，像刷抖音一样滑动浏览本地文件夹与 NAS 共享中的视频，内置防误删待清理箱与防社死隐私保护。
 
@@ -41,8 +41,8 @@
 
 前往本仓库的 [Releases](https://github.com/rogereerr/swipe_nas_player/releases) 页面下载：
 
-- **Android**：`swipe_nas_player_v1.1.0_arm64-v8a.apk`（arm64-v8a，固定签名，可直接覆盖旧版）
-- **Windows**：`swipe-nas-player-windows-app-v1.1.0.zip`（解压后运行 `swipe_nas_player.exe`）
+- **Android**：下载 `arm64-v8a` 的 APK 安装即可
+- **Windows**：下载 zip 解压后运行 `swipe_nas_player.exe`
 
 ## 预览图生成
 
