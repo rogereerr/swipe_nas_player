@@ -309,11 +309,7 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
   @override
   Future<Uint8List?> fetchSidecarBytes(MediaItem item) async {
     try {
-      final rel = item.relativePath;
-      final dir = p.dirname(rel);
-      final name = '${p.basename(rel)}.jpg';
-      final previewRel = dir == '.' ? name : '$dir/$name';
-      final sidecar = _previewUri(previewRel);
+      final sidecar = _previewUri(item.relativePath);
       final response = await _client.get(sidecar, headers: _headers);
       if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
         return null;
@@ -327,12 +323,8 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
   @override
   Future<bool> previewsAvailable(List<MediaItem> items) async {
     for (final item in items.take(5)) {
-      final rel = item.relativePath;
-      final dir = p.dirname(rel);
-      final name = '${p.basename(rel)}.jpg';
-      final previewRel = dir == '.' ? name : '$dir/$name';
       try {
-        final response = await _client.head(_previewUri(previewRel),
+        final response = await _client.head(_previewUri(item.relativePath),
             headers: _headers);
         if (response.statusCode == 200) return true;
       } catch (_) {}
@@ -367,13 +359,27 @@ class WebDavSource with SequentialBatchTrash implements MediaSource {
     }
   }
 
-  /// Builds the WebDAV URI for a path inside the preview folder.
-  /// [relativePath] is `swipe_nas_player预览/<video name>.jpg`.
-  Uri _previewUri(String relativePath) => _uriForSegments([
-        ..._normalizedRootPath.split('/'),
-        kLocalPreviewFolderName,
-        ...relativePath.split('/'),
-      ]);
+  /// Builds the WebDAV URI for a video's preview sidecar.
+  ///
+  /// The NAS-side generator writes the JPEG into a `swipe_nas_player预览/`
+  /// folder NEXT TO the video, i.e. for a video at
+  /// `<root>/<subdir>/<name>.mp4` the sidecar is
+  /// `<root>/<subdir>/swipe_nas_player预览/<name>.mp4.jpg`. The old code put
+  /// the preview folder directly under the source root, which only worked for
+  /// videos at the root level and silently 404'd for every nested folder
+  /// (e.g. the `restore` source), forcing needless frame extraction.
+  /// [videoRelativePath] is the video path relative to the source root.
+  Uri _previewUri(String videoRelativePath) {
+    final dir = p.dirname(videoRelativePath);
+    final name = '${p.basename(videoRelativePath)}.jpg';
+    final segments = <String>[
+      ..._normalizedRootPath.split('/'),
+      if (dir != '.') ...dir.split('/'),
+      kLocalPreviewFolderName,
+      name,
+    ];
+    return _uriForSegments(segments);
+  }
 
   /// WebDAV MOVE does NOT create missing destination parent directories.
   /// Synology returns HTTP 500 ("Could not rename resource") when the target
